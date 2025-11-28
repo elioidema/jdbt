@@ -5,6 +5,7 @@ import com.github.ajalt.clikt.parameters.options.option
 import com.github.ajalt.clikt.parameters.options.default
 import com.github.ajalt.clikt.parameters.types.path
 import io.jdbt.execution.DatabaseAdapter
+import io.jdbt.execution.JdbcDatabaseAdapter
 import io.jdbt.execution.Runner
 import io.jdbt.parser.ModelParser
 import io.jdbt.parser.ProfileParser
@@ -45,25 +46,26 @@ class RunCommand : CliktCommand(name = "run", help = "Run the models") {
             val profileName = config.profile
             val profile = profiles[profileName]
             
-            if (profile == null) {
-                echo("Warning: Profile '$profileName' not found in profiles.yml")
-            } else {
+            // Setup Runner
+            val adapter: DatabaseAdapter = if (profile != null) {
                 val targetName = profile.target
                 val targetConfig = profile.outputs[targetName]
                 if (targetConfig != null) {
                     echo("Using profile: $profileName, target: $targetName (${targetConfig.type})")
                     echo("Connecting to ${targetConfig.host}:${targetConfig.port}/${targetConfig.dbname} as ${targetConfig.user}")
+                    JdbcDatabaseAdapter(targetConfig)
+                } else {
+                    // Fallback mock
+                    object : DatabaseAdapter {
+                        override fun execute(sql: String) { echo("Executing SQL: $sql") }
+                        override fun executeQuery(sql: String): List<Map<String, Any>> = emptyList()
+                    }
                 }
-            }
-
-            // Setup Runner
-            // TODO: Implement real DatabaseAdapter based on profile
-            val adapter = object : DatabaseAdapter {
-                override fun execute(sql: String) {
-                    echo("Executing SQL: $sql")
-                }
-                override fun executeQuery(sql: String): List<Map<String, Any>> {
-                    return emptyList()
+            } else {
+                 // Fallback mock
+                 object : DatabaseAdapter {
+                    override fun execute(sql: String) { echo("Executing SQL: $sql") }
+                    override fun executeQuery(sql: String): List<Map<String, Any>> = emptyList()
                 }
             }
             

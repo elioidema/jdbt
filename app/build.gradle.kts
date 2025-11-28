@@ -36,6 +36,8 @@ dependencies {
     implementation(libs.clikt)
     implementation(libs.slf4j.api)
     implementation(libs.logback.classic)
+    implementation(libs.postgresql)
+    implementation(libs.ojdbc)
 }
 
 // Apply a specific Java toolchain to ease working on different environments.
