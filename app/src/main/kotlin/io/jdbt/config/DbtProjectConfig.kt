@@ -16,4 +16,7 @@ data class DbtProjectConfig(
     @JsonProperty("target-path") val targetPath: String = "target",
     @JsonProperty("clean-targets") val cleanTargets: List<String> = listOf("target", "dbt_packages", "logs"),
     val models: Map<String, Any> = emptyMap()
-)
+) {
+    @com.fasterxml.jackson.annotation.JsonAnySetter
+    val unknownProperties: MutableMap<String, Any> = mutableMapOf()
+}

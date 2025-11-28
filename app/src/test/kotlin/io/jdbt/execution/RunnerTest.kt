@@ -17,7 +17,7 @@ class RunnerTest {
         val runner = Runner(adapter, engine)
 
         val modelA = DbtModel("model_a", Path.of("model_a"), "select 1", emptySet(), emptySet(), mapOf("materialized" to "table"))
-        val modelB = DbtModel("model_b", Path.of("model_b"), "select * from {{ jdbt:ref('model_a') }}", setOf("model_a"), emptySet(), mapOf("materialized" to "view"))
+        val modelB = DbtModel("model_b", Path.of("model_b"), "select * from {{ ref('model_a') }}", setOf("model_a"), emptySet(), mapOf("materialized" to "view"))
 
         runner.run(listOf(modelB, modelA))
 

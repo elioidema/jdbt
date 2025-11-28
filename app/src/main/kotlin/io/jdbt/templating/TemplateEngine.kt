@@ -40,7 +40,16 @@ object JdbtFunctions {
 
     @JvmStatic
     fun config(args: Any): String {
-        // Config is usually handled during parsing, so it renders to empty string
+        // Supported config keys
+        val supportedKeys = setOf("materialized", "schema", "alias", "tags", "enabled")
+        
+        if (args is Map<*, *>) {
+            val unknownKeys = args.keys.filter { it.toString() !in supportedKeys }
+            if (unknownKeys.isNotEmpty()) {
+                println("Warning: The following config keys in model are not yet supported by JDBT: $unknownKeys")
+            }
+        }
+        
         return ""
     }
 }

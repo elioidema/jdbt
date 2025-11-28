@@ -19,6 +19,12 @@ class ProjectParser {
         if (!projectFile.exists()) {
             throw IllegalArgumentException("dbt_project.yml not found in $projectDir")
         }
-        return mapper.readValue(projectFile.readText(), DbtProjectConfig::class.java)
+        val config = mapper.readValue(projectFile.readText(), DbtProjectConfig::class.java)
+        
+        if (config.unknownProperties.isNotEmpty()) {
+            println("Warning: The following keys in dbt_project.yml are not yet supported by JDBT: ${config.unknownProperties.keys}")
+        }
+        
+        return config
     }
 }

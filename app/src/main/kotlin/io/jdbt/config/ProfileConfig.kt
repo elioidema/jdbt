@@ -5,7 +5,10 @@ import com.fasterxml.jackson.annotation.JsonProperty
 data class ProfileConfig(
     val target: String,
     val outputs: Map<String, ProfileOutput>
-)
+) {
+    @com.fasterxml.jackson.annotation.JsonAnySetter
+    val unknownProperties: MutableMap<String, Any> = mutableMapOf()
+}
 
 data class ProfileOutput(
     val type: String,
@@ -24,4 +27,7 @@ data class ProfileOutput(
     @JsonProperty("project") val project: String? = null, // bigquery
     @JsonProperty("dataset") val dataset: String? = null, // bigquery
     @JsonProperty("keyfile") val keyfile: String? = null // bigquery
-)
+) {
+    @com.fasterxml.jackson.annotation.JsonAnySetter
+    val unknownProperties: MutableMap<String, Any> = mutableMapOf()
+}
