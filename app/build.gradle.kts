@@ -38,6 +38,7 @@ dependencies {
     implementation(libs.logback.classic)
     implementation(libs.postgresql)
     implementation(libs.ojdbc)
+    implementation(libs.duckdb)
 }
 
 // Apply a specific Java toolchain to ease working on different environments.

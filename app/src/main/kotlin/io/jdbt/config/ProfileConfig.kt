@@ -9,7 +9,7 @@ data class ProfileConfig(
 
 data class ProfileOutput(
     val type: String,
-    val schema: String,
+    val schema: String? = null,
     val threads: Int = 1,
     // Add other common fields or use a Map for flexibility
     @JsonProperty("host") val host: String? = null,
@@ -24,4 +24,7 @@ data class ProfileOutput(
     @JsonProperty("project") val project: String? = null, // bigquery
     @JsonProperty("dataset") val dataset: String? = null, // bigquery
     @JsonProperty("keyfile") val keyfile: String? = null // bigquery
-)
+) {
+    @com.fasterxml.jackson.annotation.JsonAnySetter
+    val unknownProperties: MutableMap<String, Any> = mutableMapOf()
+}

@@ -53,7 +53,7 @@ class RunCommand : CliktCommand(name = "run", help = "Run the models") {
                 if (targetConfig != null) {
                     echo("Using profile: $profileName, target: $targetName (${targetConfig.type})")
                     echo("Connecting to ${targetConfig.host}:${targetConfig.port}/${targetConfig.dbname} as ${targetConfig.user}")
-                    JdbcDatabaseAdapter(targetConfig)
+                    JdbcDatabaseAdapter(targetConfig, projectDir)
                 } else {
                     // Fallback mock
                     object : DatabaseAdapter {

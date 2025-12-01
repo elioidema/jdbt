@@ -7,7 +7,12 @@ import java.sql.ResultSet
 import java.sql.SQLException
 import java.util.Properties
 
-class JdbcDatabaseAdapter(private val config: ProfileOutput) : DatabaseAdapter {
+import java.nio.file.Path
+
+class JdbcDatabaseAdapter(
+    private val config: ProfileOutput,
+    private val workingDirectory: Path? = null
+) : DatabaseAdapter {
 
     private val connection: Connection by lazy {
         createConnection()
@@ -16,7 +21,12 @@ class JdbcDatabaseAdapter(private val config: ProfileOutput) : DatabaseAdapter {
     private fun createConnection(): Connection {
         val url = when (config.type) {
             "postgres" -> "jdbc:postgresql://${config.host}:${config.port}/${config.dbname}"
-            "oracle" -> "jdbc:oracle:thin:@${config.host}:${config.port}/${config.dbname}" // Basic thin URL
+            "oracle" -> "jdbc:oracle:thin:@${config.host}:${config.port}/${config.dbname}"
+            "duckdb", "file" -> {
+                // If path is provided, use it as database file. Otherwise in-memory.
+                val dbPath = config.dbname ?: config.unknownProperties["path"] as? String ?: ":memory:"
+                "jdbc:duckdb:$dbPath"
+            }
             else -> throw IllegalArgumentException("Unsupported database type: ${config.type}")
         }
 
@@ -24,7 +34,22 @@ class JdbcDatabaseAdapter(private val config: ProfileOutput) : DatabaseAdapter {
         config.user?.let { props.setProperty("user", it) }
         config.pass?.let { props.setProperty("password", it) }
 
-        return DriverManager.getConnection(url, props)
+        val conn = DriverManager.getConnection(url, props)
+
+        // Set working directory for DuckDB if applicable
+        if ((config.type == "duckdb" || config.type == "file") && workingDirectory != null) {
+            try {
+                // Normalize path to use forward slashes for SQL compatibility
+                val path = workingDirectory.toAbsolutePath().toString().replace("\\", "/")
+                conn.createStatement().use { stmt ->
+                    stmt.execute("SET file_search_path = '$path'")
+                }
+            } catch (e: Exception) {
+                println("Warning: Failed to set DuckDB file_search_path: ${e.message}")
+            }
+        }
+
+        return conn
     }
 
     override fun execute(sql: String) {

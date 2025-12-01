@@ -48,7 +48,7 @@ class TestCommand : CliktCommand(name = "test", help = "Run tests defined in the
                 val targetConfig = profile.outputs[targetName]
                 if (targetConfig != null) {
                     echo("Using profile: $profileName, target: $targetName (${targetConfig.type})")
-                    JdbcDatabaseAdapter(targetConfig)
+                    JdbcDatabaseAdapter(targetConfig, projectDir)
                 } else {
                     // Fallback mock
                     object : DatabaseAdapter {

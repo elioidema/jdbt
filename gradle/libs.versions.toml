@@ -12,6 +12,7 @@ logback = "1.4.11"
 mockito = "5.11.0"
 postgresql = "42.7.2"
 ojdbc = "23.3.0.23.09"
+duckdb = "0.10.0"
 
 [libraries]
 guava = { module = "com.google.guava:guava", version.ref = "guava" }
@@ -19,6 +20,7 @@ junit-jupiter-engine = { module = "org.junit.jupiter:junit-jupiter-engine", vers
 mockito-core = { module = "org.mockito:mockito-core", version.ref = "mockito" }
 postgresql = { module = "org.postgresql:postgresql", version.ref = "postgresql" }
 ojdbc = { module = "com.oracle.database.jdbc:ojdbc11", version.ref = "ojdbc" }
+duckdb = { module = "org.duckdb:duckdb_jdbc", version.ref = "duckdb" }
 jackson-databind = { module = "com.fasterxml.jackson.core:jackson-databind", version.ref = "jackson" }
 jackson-dataformat-yaml = { module = "com.fasterxml.jackson.dataformat:jackson-dataformat-yaml", version.ref = "jackson" }
 jackson-module-kotlin = { module = "com.fasterxml.jackson.module:jackson-module-kotlin", version.ref = "jackson" }

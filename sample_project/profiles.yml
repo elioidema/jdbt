@@ -1,5 +1,5 @@
 default:
-  target: oracle_dev
+  target: file_dev
   outputs:
     dev:
       type: postgres
@@ -19,3 +19,7 @@ default:
       dbname: xe
       schema: system
       threads: 1
+    file_dev:
+      type: file
+      threads: 1
+      # No dbname means in-memory, allowing querying of local files
