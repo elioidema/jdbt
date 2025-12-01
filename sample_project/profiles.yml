@@ -1,5 +1,5 @@
 default:
-  target: dev
+  target: oracle_dev
   outputs:
     dev:
       type: postgres
@@ -9,4 +9,13 @@ default:
       port: 5432
       dbname: postgres
       schema: public
+      threads: 1
+    oracle_dev:
+      type: oracle
+      host: localhost
+      user: system
+      pass: oracle
+      port: 1521
+      dbname: xe
+      schema: system
       threads: 1
