@@ -97,4 +97,13 @@ class JdbcDatabaseAdapter(
         val sql = "COMMENT ON $objectType $objectName IS '$comment'"
         execute(sql)
     }
+
+    override fun createSchemaIfNotExists(schema: String) {
+        val sql = "CREATE SCHEMA IF NOT EXISTS $schema"
+        execute(sql)
+    }
+
+    override fun getDefaultSchema(): String? {
+        return config.schema
+    }
 }

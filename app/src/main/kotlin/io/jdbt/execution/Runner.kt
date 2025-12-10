@@ -18,8 +18,16 @@ class Runner(private val adapter: DatabaseAdapter, private val templateEngine: T
         // Build context for rendering (map model name to target table name)
         fun resolveTargetName(model: DbtModel): String {
             val alias = model.config["alias"] as? String ?: model.name
-            val schema = model.config["schema"] as? String
-            return if (schema != null) "$schema.$alias" else alias
+            val customSchema = model.config["schema"] as? String
+
+            if (customSchema != null) {
+                val defaultSchema = adapter.getDefaultSchema()
+                val finalSchema =
+                        if (defaultSchema != null) "${defaultSchema}_${customSchema}"
+                        else customSchema
+                return "$finalSchema.$alias"
+            }
+            return alias
         }
 
         val context = activeModels.associate { it.name to resolveTargetName(it) }
@@ -42,6 +50,20 @@ class Runner(private val adapter: DatabaseAdapter, private val templateEngine: T
                     }
 
             if (finalSql.isNotEmpty()) {
+                // Ensure schema exists if specified
+                val customSchema = model.config["schema"] as? String
+                if (customSchema != null) {
+                    val defaultSchema = adapter.getDefaultSchema()
+                    val finalSchema =
+                            if (defaultSchema != null) "${defaultSchema}_${customSchema}"
+                            else customSchema
+                    try {
+                        adapter.createSchemaIfNotExists(finalSchema)
+                    } catch (e: Exception) {
+                        logger.warn("Failed to create schema $finalSchema: ${e.message}")
+                    }
+                }
+
                 adapter.execute(finalSql)
 
                 // Add comment
