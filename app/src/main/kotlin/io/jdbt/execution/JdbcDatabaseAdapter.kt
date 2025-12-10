@@ -1,34 +1,37 @@
 package io.jdbt.execution
 
 import io.jdbt.config.ProfileOutput
+import java.nio.file.Path
 import java.sql.Connection
 import java.sql.DriverManager
 import java.sql.ResultSet
 import java.sql.SQLException
 import java.util.Properties
 
-import java.nio.file.Path
-
 class JdbcDatabaseAdapter(
-    private val config: ProfileOutput,
-    private val workingDirectory: Path? = null
+        private val config: ProfileOutput,
+        private val workingDirectory: Path? = null
 ) : DatabaseAdapter {
 
-    private val connection: Connection by lazy {
-        createConnection()
-    }
+    private val connection: Connection by lazy { createConnection() }
 
     private fun createConnection(): Connection {
-        val url = when (config.type) {
-            "postgres" -> "jdbc:postgresql://${config.host}:${config.port}/${config.dbname}"
-            "oracle" -> "jdbc:oracle:thin:@${config.host}:${config.port}/${config.dbname}"
-            "duckdb", "file" -> {
-                // If path is provided, use it as database file. Otherwise in-memory.
-                val dbPath = config.dbname ?: config.unknownProperties["path"] as? String ?: ":memory:"
-                "jdbc:duckdb:$dbPath"
-            }
-            else -> throw IllegalArgumentException("Unsupported database type: ${config.type}")
-        }
+        val url =
+                when (config.type) {
+                    "postgres" -> "jdbc:postgresql://${config.host}:${config.port}/${config.dbname}"
+                    "oracle" -> "jdbc:oracle:thin:@${config.host}:${config.port}/${config.dbname}"
+                    "duckdb", "file" -> {
+                        // If path is provided, use it as database file. Otherwise in-memory.
+                        val dbPath =
+                                config.dbname
+                                        ?: config.unknownProperties["path"] as? String ?: ":memory:"
+                        "jdbc:duckdb:$dbPath"
+                    }
+                    else ->
+                            throw IllegalArgumentException(
+                                    "Unsupported database type: ${config.type}"
+                            )
+                }
 
         val props = Properties()
         config.user?.let { props.setProperty("user", it) }
@@ -54,9 +57,7 @@ class JdbcDatabaseAdapter(
 
     override fun execute(sql: String) {
         try {
-            connection.createStatement().use { stmt ->
-                stmt.execute(sql)
-            }
+            connection.createStatement().use { stmt -> stmt.execute(sql) }
         } catch (e: SQLException) {
             throw RuntimeException("Error executing SQL: $sql", e)
         }
@@ -90,5 +91,10 @@ class JdbcDatabaseAdapter(
             list.add(row)
         }
         return list
+    }
+
+    override fun addComment(objectType: String, objectName: String, comment: String) {
+        val sql = "COMMENT ON $objectType $objectName IS '$comment'"
+        execute(sql)
     }
 }
