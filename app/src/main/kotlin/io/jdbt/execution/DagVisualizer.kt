@@ -11,40 +11,32 @@ class DagVisualizer {
         }
 
         val modelMap = models.associateBy { it.name }
-        // Build reverse dependency graph: parent -> list of children
-        // model.refs contains the parents of the model.
-        // We want to know who depends on what.
-        // Actually, for a "nested output with indentation", usually we want to see the execution order?
-        // Or the dependency tree?
-        // If A depends on B, B must run before A.
-        // Tree view:
-        // B
-        //   A
-        // This shows B is a root (no deps) and A depends on it.
         
-        // So we need to find models that have NO dependencies in the current set (Roots).
-        // Then recursively print models that depend on them.
+        // Dependency Map: Model -> Dependencies
+        // model.refs contains the models that 'model' depends on.
+        // We want to print:
+        // Model
+        //   Dependency 1
+        //   Dependency 2
         
-        // Map: Parent -> Children
-        val childrenMap = mutableMapOf<String, MutableList<String>>()
+        val childrenMap = mutableMapOf<String, List<String>>()
         models.forEach { model ->
-            model.refs.forEach { parent ->
-                if (modelMap.containsKey(parent)) {
-                    childrenMap.getOrPut(parent) { mutableListOf() }.add(model.name)
-                }
-            }
+             // Only include dependencies that are in the model list (project models)
+             val dependencies = model.refs.filter { modelMap.containsKey(it) }.sorted()
+             if (dependencies.isNotEmpty()) {
+                 childrenMap[model.name] = dependencies
+             }
         }
 
-        // Find roots: models that are not in anyone's children list? No, that's leaves.
-        // Roots are models that don't depend on anyone (refs is empty or all refs are external/sources).
-        // Wait, `refs` contains names of other models.
-        // So a root is a model where none of its refs are in the `models` list.
+        // Roots for visualization are "Sinks" in the graph context (models that NO ONE depends on).
+        // Or rather, models that are not a dependency of any OTHER model in the list.
+        // If A depends on B, B is a dependency. A is a "root" of this tree view.
+        // So we need to find models that do not appear in any `model.refs`.
         
-        val roots = models.filter { model ->
-            model.refs.none { ref -> modelMap.containsKey(ref) }
-        }.sortedBy { it.name }
+        val allDependencies = models.flatMap { it.refs }.toSet()
+        val roots = models.filter { !allDependencies.contains(it.name) }.sortedBy { it.name }
 
-        println("DAG Visualization:")
+        println("DAG Visualization (Model -> Dependencies):")
         roots.forEach { root ->
             printTree(root.name, childrenMap, "", true)
         }

@@ -23,6 +23,9 @@ class RunnerTest {
 
         val inOrder = inOrder(adapter)
         inOrder.verify(adapter).execute("CREATE TABLE IF NOT EXISTS model_a AS select 1")
+        inOrder.verify(adapter).execute(org.mockito.ArgumentMatchers.startsWith("COMMENT ON TABLE model_a IS 'JDBT - Created on"))
+        
         inOrder.verify(adapter).execute("CREATE OR REPLACE VIEW model_b AS select * from model_a")
+        inOrder.verify(adapter).execute(org.mockito.ArgumentMatchers.startsWith("COMMENT ON VIEW model_b IS 'JDBT - Created on"))
     }
 }

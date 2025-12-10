@@ -1,1 +1,1 @@
-select * from {{ ref('example') }} where id is null
+select * from {{ ref('model_a') }} where id is null

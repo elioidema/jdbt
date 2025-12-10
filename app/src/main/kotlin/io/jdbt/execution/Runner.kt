@@ -3,6 +3,7 @@ package io.jdbt.execution
 import io.jdbt.model.DbtModel
 import io.jdbt.templating.TemplateEngine
 import org.slf4j.LoggerFactory
+import java.time.LocalDate
 
 class Runner(
     private val adapter: DatabaseAdapter,
@@ -34,6 +35,18 @@ class Runner(
 
             if (finalSql.isNotEmpty()) {
                 adapter.execute(finalSql)
+                
+                // Add comment
+                if (materialized == "table" || materialized == "view") {
+                    val objectType = if (materialized == "table") "TABLE" else "VIEW"
+                    val comment = "JDBT - Created on ${java.time.LocalDate.now()}"
+                    val commentSql = "COMMENT ON $objectType ${model.name} IS '$comment'"
+                    try {
+                        adapter.execute(commentSql)
+                    } catch (e: Exception) {
+                        logger.warn("Failed to add comment to $objectType ${model.name}: ${e.message}")
+                    }
+                }
             }
         }
     }

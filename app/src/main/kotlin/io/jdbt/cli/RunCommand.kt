@@ -22,6 +22,7 @@ class RunCommand : CliktCommand(name = "run", help = "Run the models") {
 
     override fun run() {
         try {
+            echo("Program arguments: ${currentContext.originalArgv.joinToString(" ")}")
             echo("Running JDBT project in $projectDir")
             echo("Absolute path: ${projectDir.toAbsolutePath()}")
 
