@@ -5,7 +5,10 @@ import com.fasterxml.jackson.annotation.JsonProperty
 data class ProfileConfig(
     val target: String,
     val outputs: Map<String, ProfileOutput>
-)
+) {
+    @com.fasterxml.jackson.annotation.JsonAnySetter
+    val unknownProperties: MutableMap<String, Any> = mutableMapOf()
+}
 
 data class ProfileOutput(
     val type: String,

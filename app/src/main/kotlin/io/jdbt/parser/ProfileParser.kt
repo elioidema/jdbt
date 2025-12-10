@@ -24,6 +24,19 @@ class ProfileParser {
         }
         
         val typeRef = object : TypeReference<Map<String, ProfileConfig>>() {}
-        return mapper.readValue(profilesFile.readText(), typeRef)
+        val profiles = mapper.readValue(profilesFile.readText(), typeRef)
+
+        profiles.forEach { (name, config) ->
+            if (config.unknownProperties.isNotEmpty()) {
+                println("Warning: Profile '$name' has unsupported keys: ${config.unknownProperties.keys}")
+            }
+            config.outputs.forEach { (target, output) ->
+                if (output.unknownProperties.isNotEmpty()) {
+                    println("Warning: Profile '$name' target '$target' has unsupported keys: ${output.unknownProperties.keys}")
+                }
+            }
+        }
+
+        return profiles
     }
 }

@@ -2,6 +2,7 @@ package io.jdbt.cli
 
 import com.github.ajalt.clikt.core.CliktCommand
 import com.github.ajalt.clikt.parameters.options.option
+import com.github.ajalt.clikt.parameters.options.flag
 import com.github.ajalt.clikt.parameters.options.default
 import com.github.ajalt.clikt.parameters.types.path
 import io.jdbt.execution.DatabaseAdapter
@@ -11,11 +12,13 @@ import io.jdbt.parser.ModelParser
 import io.jdbt.parser.ProfileParser
 import io.jdbt.parser.ProjectParser
 import io.jdbt.templating.TemplateEngine
+import io.jdbt.execution.DagVisualizer
 import java.nio.file.Path
 import kotlin.io.path.listDirectoryEntries
 
 class RunCommand : CliktCommand(name = "run", help = "Run the models") {
     val projectDir by option("--project-dir", help = "Path to the project directory").path(mustExist = true, canBeFile = false, canBeDir = true).default(Path.of("."))
+    val visualizeDag by option("--visualize-dag", help = "Visualize the DAG in the CLI").flag(default = false)
 
     override fun run() {
         try {
@@ -39,6 +42,11 @@ class RunCommand : CliktCommand(name = "run", help = "Run the models") {
             }
 
             echo("Found ${models.size} models")
+
+            if (visualizeDag) {
+                val visualizer = DagVisualizer()
+                visualizer.visualize(models)
+            }
 
             // Parse profiles
             val profileParser = ProfileParser()
