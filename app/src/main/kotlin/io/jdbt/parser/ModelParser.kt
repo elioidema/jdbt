@@ -15,13 +15,29 @@ class ModelParser {
         val rawSql = file.readText()
         val refs = refRegex.findAll(rawSql).map { it.groupValues[1] }.toSet()
         val sources = sourceRegex.findAll(rawSql).map { it.groupValues[1] to it.groupValues[2] }.toSet()
+        val config = mutableMapOf<String, Any>()
+        
+        // Regex to parse config block: {{ config(...) }} or just config(...)
+        val configRegex = Regex("""config\s*\((.*?)\)""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.MULTILINE))
+        val configMatch = configRegex.find(rawSql)
+        
+        if (configMatch != null) {
+            val argsString = configMatch.groupValues[1]
+            // Parse args like: materialized='table', alias='foo'
+            // Simplified regex for named arguments
+            val argRegex = Regex("""(\w+)\s*=\s*['"]([^'"]+)['"]""")
+            argRegex.findAll(argsString).forEach { 
+                config[it.groupValues[1]] = it.groupValues[2]
+            }
+        }
 
         return DbtModel(
             name = file.nameWithoutExtension,
             path = file,
             rawSql = rawSql,
             refs = refs,
-            sources = sources
+            sources = sources,
+            config = config
         )
     }
 }

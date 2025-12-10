@@ -1,25 +1,12 @@
 default:
-  target: file_dev
+  target: postgres_dev
   outputs:
-    dev:
+    postgres_dev:
       type: postgres
       host: localhost
-      user: postgres
-      pass: password
+      user: dbt_user
+      pass: dbt_pass
       port: 5432
-      dbname: postgres
+      dbname: dbt_database
       schema: public
       threads: 1
-    oracle_dev:
-      type: oracle
-      host: localhost
-      user: system
-      pass: oracle
-      port: 1521
-      dbname: xe
-      schema: system
-      threads: 1
-    file_dev:
-      type: file
-      threads: 1
-      # No dbname means in-memory, allowing querying of local files
