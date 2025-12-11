@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+
+# JDBT Launch Script for Unix/Linux/Mac
+
+# Determine the script directory
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+APP_HOME="$(cd "$SCRIPT_DIR/.." && pwd)"
+
+# Set the JAR path
+JDBT_JAR="$APP_HOME/lib/jdbt-1.0.0.jar"
+
+# Check if JAR exists
+if [ ! -f "$JDBT_JAR" ]; then
+    echo "Error: JDBT JAR not found at $JDBT_JAR"
+    exit 1
+fi
+
+# Set Java options
+DEFAULT_JVM_OPTS="-Xmx512m"
+JDBT_OPTS="${JDBT_OPTS:-$DEFAULT_JVM_OPTS}"
+
+# Execute JDBT
+exec java $JDBT_OPTS -jar "$JDBT_JAR" "$@"

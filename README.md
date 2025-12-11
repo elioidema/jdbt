@@ -198,6 +198,52 @@ select * from ephemeral_b
 ./gradlew run --args="run --project-dir sample_project"  # Cross-platform
 ```
 
+## Distribution
+
+### Building Packages
+
+JDBT can be packaged for distribution in multiple formats:
+
+```bash
+# Build fat JAR (single executable JAR with all dependencies)
+./gradlew shadowJar
+
+# Build distribution packages (ZIP and TAR with launch scripts)
+./gradlew distZip distTar
+
+# Build everything
+./gradlew package
+```
+
+### Package Outputs
+
+- **Fat JAR**: `app/build/libs/jdbt-1.0.0.jar`
+- **Distribution ZIP**: `app/build/distributions/app.zip`
+- **Distribution TAR**: `app/build/distributions/app.tar`
+
+### Using the Packaged Application
+
+**Fat JAR**:
+```bash
+java -jar jdbt-1.0.0.jar run --project-dir /path/to/project
+```
+
+**Distribution Package** (after extracting):
+```bash
+# Unix/Linux/Mac
+./bin/jdbt run --project-dir /path/to/project
+
+# Windows
+bin\jdbt.bat run --project-dir C:\path\to\project
+```
+
+**Custom JVM Options**:
+```bash
+# Set memory limit
+export JDBT_OPTS="-Xmx1g"
+./bin/jdbt run --project-dir /path/to/project
+```
+
 ## Architecture
 
 JDBT is built with a modular architecture:

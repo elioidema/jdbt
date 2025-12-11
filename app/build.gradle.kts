@@ -11,6 +11,9 @@ plugins {
 
     // Apply the application plugin to add support for building a CLI application in Java.
     application
+    
+    // Shadow plugin for creating fat JARs
+    id("com.github.johnrengelman.shadow") version "8.1.1"
 }
 
 repositories {
@@ -56,4 +59,39 @@ application {
 tasks.named<Test>("test") {
     // Use JUnit Platform for unit tests.
     useJUnitPlatform()
+}
+
+// Shadow JAR configuration
+tasks.shadowJar {
+    archiveBaseName.set("jdbt")
+    archiveClassifier.set("")
+    archiveVersion.set("1.0.0")
+    manifest {
+        attributes["Main-Class"] = "io.jdbt.MainKt"
+    }
+    // Merge service files to avoid conflicts
+    mergeServiceFiles()
+}
+
+// Distribution configuration
+distributions {
+    main {
+        contents {
+            // Exclude default start scripts
+            exclude("bin/**")
+            from(tasks.shadowJar) {
+                into("lib")
+            }
+            from("src/dist") {
+                into("")
+            }
+        }
+    }
+}
+
+// Create a custom task for building everything
+tasks.register("package") {
+    dependsOn("shadowJar", "distZip", "distTar")
+    group = "distribution"
+    description = "Build all distribution packages (JAR, ZIP, TAR)"
 }
