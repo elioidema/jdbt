@@ -18,7 +18,8 @@ class ModelParser {
                 rawSql = rawSql,
                 refs = metadata.refs,
                 sources = metadata.sources,
-                config = metadata.config
+                config = metadata.config,
+                tags = metadata.tags
         )
     }
 }

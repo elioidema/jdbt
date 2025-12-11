@@ -7,7 +7,8 @@ import com.hubspot.jinjava.lib.fn.ELFunctionDefinition
 data class ParsedMetadata(
         val refs: Set<String>,
         val sources: Set<Pair<String, String>>,
-        val config: Map<String, Any>
+        val config: Map<String, Any>,
+        val tags: List<String> = emptyList()
 )
 
 class TemplateEngine {
@@ -77,7 +78,14 @@ class TemplateEngine {
             JdbtFunctions.isCapturing.remove()
         }
 
-        return ParsedMetadata(refs, sources, config)
+        // Extract tags from config
+        val tags =
+                when (val tagsValue = config["tags"]) {
+                    is List<*> -> tagsValue.filterIsInstance<String>()
+                    else -> emptyList()
+                }
+
+        return ParsedMetadata(refs, sources, config, tags)
     }
 }
 

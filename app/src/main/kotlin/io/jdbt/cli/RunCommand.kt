@@ -3,11 +3,13 @@ package io.jdbt.cli
 import com.github.ajalt.clikt.core.CliktCommand
 import com.github.ajalt.clikt.parameters.options.default
 import com.github.ajalt.clikt.parameters.options.flag
+import com.github.ajalt.clikt.parameters.options.multiple
 import com.github.ajalt.clikt.parameters.options.option
 import com.github.ajalt.clikt.parameters.types.path
 import io.jdbt.execution.DagVisualizer
 import io.jdbt.execution.DatabaseAdapter
 import io.jdbt.execution.JdbcDatabaseAdapter
+import io.jdbt.execution.ModelSelector
 import io.jdbt.execution.Runner
 import io.jdbt.parser.ModelParser
 import io.jdbt.parser.ProfileParser
@@ -23,6 +25,15 @@ class RunCommand : CliktCommand(name = "run", help = "Run the models") {
                     .default(Path.of("."))
     val visualizeDag by
             option("--visualize-dag", help = "Visualize the DAG in the CLI").flag(default = false)
+    val select by
+            option(
+                            "--select",
+                            "-s",
+                            help =
+                                    "Specify models to run. Supports wildcards, graph operators (+, @), and selector methods (tag:, path:, config.)"
+                    )
+                    .multiple()
+    val exclude by option("--exclude", help = "Specify models to exclude from the run").multiple()
 
     override fun run() {
         try {
@@ -51,9 +62,21 @@ class RunCommand : CliktCommand(name = "run", help = "Run the models") {
 
             echo("Found ${models.size} models")
 
+            // Apply model selection
+            val selector = ModelSelector(models, projectDir)
+            val selectedModels = selector.select(select, exclude)
+
+            if (select.isNotEmpty() || exclude.isNotEmpty()) {
+                echo("Selected ${selectedModels.size} models after applying filters")
+                if (selectedModels.isEmpty()) {
+                    echo("No models selected. Exiting.")
+                    return
+                }
+            }
+
             if (visualizeDag) {
                 val visualizer = DagVisualizer()
-                visualizer.visualize(models)
+                visualizer.visualize(selectedModels)
             }
 
             // Parse profiles
@@ -123,7 +146,7 @@ class RunCommand : CliktCommand(name = "run", help = "Run the models") {
             val engine = TemplateEngine()
             val runner = Runner(adapter, engine)
 
-            runner.run(models)
+            runner.run(models, selectedModels)
 
             echo("Run complete!")
         } catch (e: Exception) {

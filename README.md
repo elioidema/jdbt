@@ -11,7 +11,8 @@ A modern, JVM-based implementation of DBT (Data Build Tool) written in Kotlin. J
   - `table` - Full refresh with DROP/CREATE
   - `view` - CREATE OR REPLACE VIEW
   - `ephemeral` - Injected as CTEs (Common Table Expressions)
-- **Model Configuration**: Support for `enabled`, `alias`, `schema`, and `materialized` configs
+- **Model Configuration**: Support for `enabled`, `alias`, `schema`, `tags`, and `materialized` configs
+- **Model Selection**: Powerful `--select` and `--exclude` syntax with wildcards, graph operators, and selector methods
 
 ### Advanced Features
 - **Automatic Schema Creation**: Schemas are created automatically if they don't exist
@@ -150,6 +151,146 @@ Configure model properties:
 {{ config(materialized='table', schema='staging') }}
 ```
 
+## Model Selection Syntax
+
+JDBT supports powerful model selection using `--select` and `--exclude` flags, compatible with DBT's selection syntax.
+
+### Basic Selection
+
+**Select a specific model**:
+```bash
+jdbt run --select model_name
+```
+
+**Select multiple models** (union):
+```bash
+jdbt run --select model_a --select model_b
+# or
+jdbt run --select "model_a model_b"
+```
+
+### Wildcard Patterns
+
+**Select all models matching a pattern**:
+```bash
+jdbt run --select "model_*"        # All models starting with "model_"
+jdbt run --select "*_staging"      # All models ending with "_staging"
+jdbt run --select "fact_*"         # All fact tables
+```
+
+### Graph Operators
+
+**Upstream dependencies** (`+`):
+```bash
+jdbt run --select +model_b
+# Runs model_b and all its upstream dependencies
+```
+
+**Downstream dependencies** (`+`):
+```bash
+jdbt run --select model_a+
+# Runs model_a and all models that depend on it
+```
+
+**Both directions** (`+model+`):
+```bash
+jdbt run --select +model_b+
+# Runs model_b, all upstream dependencies, and all downstream dependencies
+```
+
+**At operator** (`@`):
+```bash
+jdbt run --select @model_b
+# Runs model_b, all its descendants, and all ancestors of those descendants
+# Useful in CI/CD to ensure all necessary upstream models are included
+```
+
+### Selector Methods
+
+**Tag-based selection**:
+```sql
+-- In your model:
+{{ config(tags=['nightly', 'reporting']) }}
+```
+```bash
+jdbt run --select tag:nightly
+```
+
+**Path-based selection**:
+```bash
+jdbt run --select path:models/staging
+jdbt run --select path:models/marts/finance
+```
+
+**Config-based selection**:
+```bash
+jdbt run --select config.materialized:table
+jdbt run --select config.schema:analytics
+```
+
+### Exclusion
+
+**Exclude specific models**:
+```bash
+jdbt run --select "model_*" --exclude model_a
+# Runs all models starting with "model_" except model_a
+```
+
+**Exclude with graph operators**:
+```bash
+jdbt run --select model_a+ --exclude model_c+
+# Runs model_a and descendants, but excludes model_c and its descendants
+```
+
+### Advanced Patterns
+
+**Intersection** (comma-separated):
+```bash
+jdbt run --select "tag:nightly,path:models/staging"
+# Only models that are BOTH tagged 'nightly' AND in 'models/staging'
+```
+
+**Complex combinations**:
+```bash
+# Run all staging models except disabled ones
+jdbt run --select "path:models/staging" --exclude "config.enabled:false"
+
+# Run all tables in the marts layer
+jdbt run --select "path:models/marts,config.materialized:table"
+
+# Run a model and its upstream, but exclude a specific branch
+jdbt run --select +final_model --exclude +expensive_model
+```
+
+### Common Use Cases
+
+**Development - run a single model**:
+```bash
+jdbt run --select my_model
+```
+
+**Development - run a model and test changes**:
+```bash
+jdbt run --select +my_model  # Include dependencies
+```
+
+**CI/CD - run changed models and downstream**:
+```bash
+jdbt run --select model_a+  # Run model_a and everything that depends on it
+```
+
+**Production - run tagged models**:
+```bash
+jdbt run --select tag:nightly
+jdbt run --select tag:hourly
+```
+
+**Debugging - exclude problematic models**:
+```bash
+jdbt run --exclude broken_model
+```
+
+
 ## Ephemeral Models
 
 Ephemeral models are rendered as CTEs, supporting complex dependency chains:
@@ -256,6 +397,7 @@ JDBT is built with a modular architecture:
 
 ## Roadmap
 
+- [x] Model selection syntax (`--select`, `--exclude`)
 - [ ] Incremental materialization
 - [ ] Snapshot support
 - [ ] Test execution

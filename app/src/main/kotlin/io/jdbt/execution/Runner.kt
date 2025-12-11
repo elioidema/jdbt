@@ -8,12 +8,20 @@ import org.slf4j.LoggerFactory
 class Runner(private val adapter: DatabaseAdapter, private val templateEngine: TemplateEngine) {
     private val logger = LoggerFactory.getLogger(Runner::class.java)
 
-    fun run(models: List<DbtModel>) {
+    fun run(models: List<DbtModel>, selectedModels: List<DbtModel>? = null) {
         // Filter disabled models
         val activeModels = models.filter { it.config["enabled"] != false }
 
+        // Determine which models to actually execute
+        val modelsToRun =
+                if (selectedModels != null) {
+                    selectedModels.filter { it.config["enabled"] != false }
+                } else {
+                    activeModels
+                }
+
         val dagBuilder = DagBuilder()
-        val sortedModels = dagBuilder.buildDag(activeModels)
+        val sortedModels = dagBuilder.buildDag(modelsToRun)
 
         // Build context for rendering (map model name to target table name)
         fun resolveTargetName(model: DbtModel): String {
