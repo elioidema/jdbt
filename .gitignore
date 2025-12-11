@@ -5,3 +5,6 @@
 build
 
 .kotlin
+
+# Ignore migration backup files
+*.original
