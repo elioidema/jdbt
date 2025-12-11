@@ -5,11 +5,11 @@ import java.nio.file.Path
 import kotlin.io.path.nameWithoutExtension
 import kotlin.io.path.readText
 
-class ModelParser {
+class ModelParser(private val macros: List<io.jdbt.model.Macro> = emptyList()) {
 
     fun parseModel(file: Path): DbtModel {
         val rawSql = file.readText()
-        val engine = io.jdbt.templating.TemplateEngine()
+        val engine = io.jdbt.templating.TemplateEngine(macros)
         val metadata = engine.extractMetadata(rawSql)
 
         return DbtModel(

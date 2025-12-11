@@ -11,6 +11,7 @@ import io.jdbt.execution.DatabaseAdapter
 import io.jdbt.execution.JdbcDatabaseAdapter
 import io.jdbt.execution.ModelSelector
 import io.jdbt.execution.Runner
+import io.jdbt.parser.MacroParser
 import io.jdbt.parser.ModelParser
 import io.jdbt.parser.ProfileParser
 import io.jdbt.parser.ProjectParser
@@ -46,8 +47,14 @@ class RunCommand : CliktCommand(name = "run", help = "Run the models") {
 
             echo("Project: ${config.name} version ${config.version}")
 
+            // Load macros
+            val macroParser = MacroParser()
+            val macroDirs = config.macroPaths.map { projectDir.resolve(it) }
+            val macros = macroParser.loadMacros(macroDirs)
+            echo("Loaded ${macros.size} macros")
+
             // Parse models
-            val modelParser = ModelParser()
+            val modelParser = ModelParser(macros)
             val models =
                     config.modelPaths.flatMap { path ->
                         val modelDir = projectDir.resolve(path)
@@ -143,7 +150,7 @@ class RunCommand : CliktCommand(name = "run", help = "Run the models") {
                         }
                     }
 
-            val engine = TemplateEngine()
+            val engine = TemplateEngine(macros)
             val runner = Runner(adapter, engine)
 
             runner.run(models, selectedModels)

@@ -11,10 +11,22 @@ data class ParsedMetadata(
         val tags: List<String> = emptyList()
 )
 
-class TemplateEngine {
+class TemplateEngine(private val macros: List<io.jdbt.model.Macro> = emptyList()) {
     private val jinjava = Jinjava()
+    private val macroDefinitions: String
 
     init {
+        // Build macro definitions string that will be prepended to templates
+        // Jinjava natively supports {% macro %} syntax
+        macroDefinitions =
+                if (macros.isNotEmpty()) {
+                    macros.joinToString("\n\n") { macro ->
+                        "{% macro ${macro.name}(${macro.arguments.joinToString(", ")}) %}\n${macro.body}\n{% endmacro %}"
+                    }
+                } else {
+                    ""
+                }
+
         jinjava.globalContext.registerFunction(
                 ELFunctionDefinition(
                         "",
@@ -48,7 +60,14 @@ class TemplateEngine {
     fun render(template: String, context: Map<String, String>): String {
         JdbtFunctions.currentContext.set(context)
         try {
-            return jinjava.render(template, emptyMap<String, Any>())
+            // Prepend macro definitions to the template
+            val fullTemplate =
+                    if (macroDefinitions.isNotEmpty()) {
+                        "$macroDefinitions\n\n$template"
+                    } else {
+                        template
+                    }
+            return jinjava.render(fullTemplate, emptyMap<String, Any>())
         } finally {
             JdbtFunctions.currentContext.remove()
         }
@@ -65,8 +84,15 @@ class TemplateEngine {
         JdbtFunctions.isCapturing.set(true)
 
         try {
+            // Prepend macro definitions to the template
+            val fullTemplate =
+                    if (macroDefinitions.isNotEmpty()) {
+                        "$macroDefinitions\n\n$template"
+                    } else {
+                        template
+                    }
             // Render with empty context. We only care about side effects (capturing).
-            jinjava.render(template, emptyMap<String, Any>())
+            jinjava.render(fullTemplate, emptyMap<String, Any>())
         } catch (e: Exception) {
             println("Metadata extraction failed: ${e.message}")
             e.printStackTrace()

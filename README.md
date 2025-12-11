@@ -13,6 +13,7 @@ A modern, JVM-based implementation of DBT (Data Build Tool) written in Kotlin. J
   - `ephemeral` - Injected as CTEs (Common Table Expressions)
 - **Model Configuration**: Support for `enabled`, `alias`, `schema`, `tags`, and `materialized` configs
 - **Model Selection**: Powerful `--select` and `--exclude` syntax with wildcards, graph operators, and selector methods
+- **Macros**: Reusable SQL snippets with Jinja2 syntax for code reusability
 
 ### Advanced Features
 - **Automatic Schema Creation**: Schemas are created automatically if they don't exist
@@ -150,6 +151,75 @@ Configure model properties:
 ```sql
 {{ config(materialized='table', schema='staging') }}
 ```
+
+## Macros
+
+JDBT supports DBT-style macros for reusable SQL snippets. Macros are defined using Jinja2 syntax and stored in the `macros/` directory.
+
+### Creating Macros
+
+Create a `.sql` file in your `macros/` directory:
+
+```sql
+-- macros/cents_to_dollars.sql
+{% macro cents_to_dollars(column_name, precision) %}
+    {%- if precision is none -%}
+        ({{ column_name }} / 100)::numeric(16, 2)
+    {%- else -%}
+        ({{ column_name }} / 100)::numeric(16, {{ precision }})
+    {%- endif -%}
+{% endmacro %}
+```
+
+### Using Macros
+
+Call macros in your models:
+
+```sql
+{{ config(materialized='table') }}
+
+SELECT 
+    id,
+    {{ cents_to_dollars('100', none) }} as price_dollars,
+    {{ cents_to_dollars('100', 3) }} as price_dollars_precise
+FROM my_table
+```
+
+### Built-in Example Macros
+
+The sample project includes several example macros:
+
+**cents_to_dollars** - Convert cents to dollars:
+```sql
+{{ cents_to_dollars('price_cents', 2) }}
+```
+
+**safe_divide** - Division with zero handling:
+```sql
+{{ safe_divide('revenue', 'quantity', 0) }}
+```
+
+**surrogate_key** - Generate MD5 hash keys:
+```sql
+{{ surrogate_key('id,name,email') }}
+```
+
+**date_spine** - Generate date ranges:
+```sql
+{{ date_spine("'2024-01-01'", "'2024-12-31'") }}
+```
+
+### Migrating from DBT
+
+If you're migrating existing DBT macros, see [MACRO_MIGRATION.md](MACRO_MIGRATION.md) for a complete guide on converting macros with default arguments.
+
+### Macro Best Practices
+
+- **Use descriptive names**: Make macro names clear and self-documenting
+- **Handle defaults**: Use conditional logic for optional parameters
+- **Document arguments**: Add comments explaining macro parameters
+- **Keep macros focused**: Each macro should do one thing well
+- **Test thoroughly**: Verify macro output with different inputs
 
 ## Model Selection Syntax
 
@@ -398,6 +468,7 @@ JDBT is built with a modular architecture:
 ## Roadmap
 
 - [x] Model selection syntax (`--select`, `--exclude`)
+- [x] Macro support
 - [ ] Incremental materialization
 - [ ] Snapshot support
 - [ ] Test execution
