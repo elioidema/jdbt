@@ -87,6 +87,13 @@ Or on Windows:
 gradlew.bat run --args="run --project-dir C:\path\to\your\project"
 ```
 
+5. **Compile models without executing** (optional):
+```bash
+./gradlew run --args="compile --project-dir /path/to/your/project"
+```
+
+This generates executable SQL in `target/compiled/<project_name>/models/` for inspection and debugging.
+
 ## Project Structure
 
 ```
@@ -361,7 +368,70 @@ jdbt run --exclude broken_model
 ```
 
 
+## Compile Command
+
+The `compile` command generates executable SQL from your models without running them against the database. This is useful for:
+- **Debugging**: Inspect the final SQL before execution
+- **Validation**: Verify Jinja templating and macro resolution
+- **Manual Execution**: Copy compiled SQL to run in your database client
+- **CI/CD**: Validate model compilation in automated pipelines
+
+### Basic Usage
+
+```bash
+# Compile all models
+./gradlew run --args="compile --project-dir /path/to/project"
+
+# Compile specific models
+./gradlew run --args="compile --project-dir /path/to/project --select my_model"
+
+# Compile with exclusions
+./gradlew run --args="compile --project-dir /path/to/project --select 'model_*' --exclude model_a"
+```
+
+### Output Location
+
+Compiled SQL is written to `target/compiled/<project_name>/models/`:
+
+```
+my_project/
+├── models/
+│   ├── model_a.sql          # Source model
+│   └── model_b.sql          # Source model
+└── target/
+    └── compiled/
+        └── my_project/
+            └── models/
+                ├── model_a.sql  # Compiled SQL with CREATE statement
+                └── model_b.sql  # Compiled SQL with CREATE statement
+```
+
+### What Gets Compiled
+
+- **Jinja Templates**: All `{{ }}` expressions are rendered
+- **Macros**: Macro calls are expanded with their definitions
+- **ref() Functions**: Replaced with actual table/view names
+- **config() Functions**: Applied to generate appropriate CREATE statements
+- **Ephemeral Models**: Included as CTEs in dependent models
+- **Materialization**: Wrapped with CREATE TABLE/VIEW statements
+
+### Model Selection
+
+The compile command supports the same `--select` and `--exclude` syntax as the run command:
+
+```bash
+# Compile models with dependencies
+./gradlew run --args="compile --project-dir /path/to/project --select +my_model"
+
+# Compile by tag
+./gradlew run --args="compile --project-dir /path/to/project --select tag:nightly"
+
+# Compile by path
+./gradlew run --args="compile --project-dir /path/to/project --select path:models/staging"
+```
+
 ## Ephemeral Models
+
 
 Ephemeral models are rendered as CTEs, supporting complex dependency chains:
 
