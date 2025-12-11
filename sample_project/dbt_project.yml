@@ -5,5 +5,5 @@ profile: 'default'
 model-paths: ['models']
 models:
   sample_project:
-    example:
+    override_materialized:
       +materialized: view

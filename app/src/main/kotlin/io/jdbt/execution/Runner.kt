@@ -30,7 +30,27 @@ class Runner(private val adapter: DatabaseAdapter, private val templateEngine: T
             return alias
         }
 
-        val context = activeModels.associate { it.name to resolveTargetName(it) }
+        val context = activeModels.associate { it.name to resolveTargetName(it) }.toMutableMap()
+        val modelMap = activeModels.associateBy { it.name }
+        val ephemeralSql = mutableMapOf<String, String>()
+
+        fun getRecursiveEphemeralRefs(
+                model: DbtModel,
+                visited: MutableSet<String> = mutableSetOf()
+        ): List<DbtModel> {
+            val refs = mutableListOf<DbtModel>()
+            model.refs.forEach { refName ->
+                if (refName !in visited) {
+                    visited.add(refName)
+                    val refModel = modelMap[refName]
+                    if (refModel != null && refModel.config["materialized"] == "ephemeral") {
+                        refs.addAll(getRecursiveEphemeralRefs(refModel, visited))
+                        refs.add(refModel)
+                    }
+                }
+            }
+            return refs
+        }
 
         sortedModels.forEach { model ->
             logger.info("Running model: ${model.name}")
@@ -40,42 +60,113 @@ class Runner(private val adapter: DatabaseAdapter, private val templateEngine: T
             // Handle materialization (simplified)
             // In real DBT, this is done via macros. Here we do hardcoded wrapping.
             val materialized = model.config["materialized"] as? String ?: "view"
-            val finalSql =
-                    when (materialized) {
-                        "table" -> "CREATE TABLE IF NOT EXISTS $targetName AS $renderedSql"
-                        "view" -> "CREATE OR REPLACE VIEW $targetName AS $renderedSql"
-                        "ephemeral" ->
-                                "" // Do nothing, just use CTE in other models (not implemented yet)
-                        else -> "CREATE OR REPLACE VIEW $targetName AS $renderedSql"
+
+            if (materialized == "ephemeral") {
+                // For ephemeral models, we don't execute anything.
+                // We map the name to the target name so refs use the CTE name.
+                context[model.name] = targetName
+                // Store rendered SQL but don't execute
+                ephemeralSql[model.name] = renderedSql
+            } else {
+                // Collect ephemeral dependencies
+                val ephemeralDeps = getRecursiveEphemeralRefs(model)
+                // Distinct and Sort by execution order (to respect dependencies between ephemerals)
+                val sortedEphemeralDeps =
+                        ephemeralDeps.distinct().sortedBy { sortedModels.indexOf(it) }
+
+                val finalSqlStatement =
+                        if (sortedEphemeralDeps.isNotEmpty()) {
+                            val ctes =
+                                    sortedEphemeralDeps
+                                            .map { dep ->
+                                                val sql = ephemeralSql[dep.name] ?: ""
+                                                val depTargetName = resolveTargetName(dep)
+                                                "$depTargetName AS (\n$sql\n)"
+                                            }
+                                            .joinToString(",\n")
+
+                            // Simple check for existing WITH clause (case insensitive)
+                            // This is a naive implementation; a proper SQL parser would be better.
+                            if (renderedSql.trimStart().startsWith("WITH", ignoreCase = true)) {
+                                "WITH $ctes,\n" + renderedSql.substringAfter("WITH").trimStart()
+                            } else {
+                                "WITH $ctes\n$renderedSql"
+                            }
+                        } else {
+                            renderedSql
+                        }
+
+                val finalSql =
+                        when (materialized) {
+                            "table" -> "CREATE TABLE $targetName AS $finalSqlStatement"
+                            "view" -> "CREATE OR REPLACE VIEW $targetName AS $finalSqlStatement"
+                            else -> "CREATE OR REPLACE VIEW $targetName AS $finalSqlStatement"
+                        }
+
+                if (finalSql.isNotEmpty()) {
+                    // Ensure schema exists if specified
+                    val customSchema = model.config["schema"] as? String
+                    if (customSchema != null) {
+                        val defaultSchema = adapter.getDefaultSchema()
+                        val finalSchema =
+                                if (defaultSchema != null) "${defaultSchema}_${customSchema}"
+                                else customSchema
+                        try {
+                            adapter.createSchemaIfNotExists(finalSchema)
+                        } catch (e: Exception) {
+                            logger.warn("Failed to create schema $finalSchema: ${e.message}")
+                        }
                     }
 
-            if (finalSql.isNotEmpty()) {
-                // Ensure schema exists if specified
-                val customSchema = model.config["schema"] as? String
-                if (customSchema != null) {
-                    val defaultSchema = adapter.getDefaultSchema()
-                    val finalSchema =
-                            if (defaultSchema != null) "${defaultSchema}_${customSchema}"
-                            else customSchema
+                    val start = System.currentTimeMillis()
+                    var rows = 0
                     try {
-                        adapter.createSchemaIfNotExists(finalSchema)
+                        // For tables, we drop and recreate to ensure fresh data (full refresh)
+                        if (materialized == "table") {
+                            adapter.execute("DROP TABLE IF EXISTS $targetName CASCADE")
+                        }
+
+                        adapter.execute(finalSql)
+
+                        // Explicitly count rows for tables
+                        if (materialized == "table") {
+                            val countResult =
+                                    adapter.executeQuery("SELECT COUNT(*) FROM $targetName")
+                            if (countResult.isNotEmpty()) {
+                                // Extract first value from first row, regardless of column name
+                                val countVal = countResult[0].values.firstOrNull()
+                                rows =
+                                        when (countVal) {
+                                            is Number -> countVal.toInt()
+                                            else -> 0
+                                        }
+                            }
+                        }
                     } catch (e: Exception) {
-                        logger.warn("Failed to create schema $finalSchema: ${e.message}")
+                        logger.error("Error running model ${model.name}", e)
+                        throw e
                     }
-                }
+                    val end = System.currentTimeMillis()
+                    val duration = (end - start) / 1000.0
 
-                adapter.execute(finalSql)
+                    val status = "OK"
+                    val createdMsg = "created $materialized"
 
-                // Add comment
-                if (materialized == "table" || materialized == "view") {
-                    val objectType = if (materialized == "table") "TABLE" else "VIEW"
-                    val comment = "JDBT - Created on ${java.time.LocalDate.now()}"
-                    try {
-                        adapter.addComment(objectType, targetName, comment)
-                    } catch (e: Exception) {
-                        logger.warn(
-                                "Failed to add comment to $objectType $targetName: ${e.message}"
-                        )
+                    val rowsMsg = if (materialized == "table") " with $rows rows" else ""
+
+                    logger.info("$status $createdMsg ${targetName}${rowsMsg} in ${duration}s")
+
+                    // Add comment
+                    if (materialized == "table" || materialized == "view") {
+                        val objectType = if (materialized == "table") "TABLE" else "VIEW"
+                        val comment = "JDBT - Created on ${java.time.LocalDate.now()}"
+                        try {
+                            adapter.addComment(objectType, targetName, comment)
+                        } catch (e: Exception) {
+                            logger.warn(
+                                    "Failed to add comment to $objectType $targetName: ${e.message}"
+                            )
+                        }
                     }
                 }
             }

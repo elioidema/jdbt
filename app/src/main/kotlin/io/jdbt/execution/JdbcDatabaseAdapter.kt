@@ -55,9 +55,12 @@ class JdbcDatabaseAdapter(
         return conn
     }
 
-    override fun execute(sql: String) {
+    override fun execute(sql: String): Int {
         try {
-            connection.createStatement().use { stmt -> stmt.execute(sql) }
+            connection.createStatement().use { stmt ->
+                stmt.execute(sql)
+                return stmt.updateCount
+            }
         } catch (e: SQLException) {
             throw RuntimeException("Error executing SQL: $sql", e)
         }

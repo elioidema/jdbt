@@ -78,21 +78,45 @@ class RunCommand : CliktCommand(name = "run", help = "Run the models") {
                         } else {
                             // Fallback mock
                             object : DatabaseAdapter {
-                                override fun execute(sql: String) {
+                                override fun execute(sql: String): Int {
                                     echo("Executing SQL: $sql")
+                                    return 0
                                 }
                                 override fun executeQuery(sql: String): List<Map<String, Any>> =
                                         emptyList()
+                                override fun addComment(
+                                        objectType: String,
+                                        objectName: String,
+                                        comment: String
+                                ) {
+                                    echo("Adding comment to $objectName: $comment")
+                                }
+                                override fun createSchemaIfNotExists(schema: String) {
+                                    echo("Creating schema if not exists: $schema")
+                                }
+                                override fun getDefaultSchema(): String? = null
                             }
                         }
                     } else {
                         // Fallback mock
                         object : DatabaseAdapter {
-                            override fun execute(sql: String) {
+                            override fun execute(sql: String): Int {
                                 echo("Executing SQL: $sql")
+                                return 0
                             }
                             override fun executeQuery(sql: String): List<Map<String, Any>> =
                                     emptyList()
+                            override fun addComment(
+                                    objectType: String,
+                                    objectName: String,
+                                    comment: String
+                            ) {
+                                echo("Adding comment to $objectName: $comment")
+                            }
+                            override fun createSchemaIfNotExists(schema: String) {
+                                echo("Creating schema if not exists: $schema")
+                            }
+                            override fun getDefaultSchema(): String? = null
                         }
                     }
 
