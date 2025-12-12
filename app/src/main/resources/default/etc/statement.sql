@@ -1,7 +1,11 @@
 {#--
 The macro override naming method (spark__statement) only works for macros which are called with adapter.dispatch. For macros called directly, you can just redefine them.
 --#}
-{%- macro statement(name=None, fetch_result=False, auto_begin=True, language='sql') -%}
+{% macro statement(name, fetch_result, auto_begin, language) %}
+    {%- set name = name if name is not none else None -%}
+    {%- set fetch_result = fetch_result if fetch_result is not none else False -%}
+    {%- set auto_begin = auto_begin if auto_begin is not none else True -%}
+    {%- set language = language if language is not none else 'sql' -%}
   {%- if execute: -%}
     {%- set compiled_code = caller() -%}
 
@@ -27,7 +31,12 @@ The macro override naming method (spark__statement) only works for macros which 
 {%- endmacro %}
 
 
-{% macro noop_statement(name=None, message=None, code=None, rows_affected=None, res=None) -%}
+{% macro noop_statement(name, message, code, rows_affected, res) %}
+    {%- set name = name if name is not none else None -%}
+    {%- set message = message if message is not none else None -%}
+    {%- set code = code if code is not none else None -%}
+    {%- set rows_affected = rows_affected if rows_affected is not none else None -%}
+    {%- set res = res if res is not none else None -%}
   {%- set sql = caller() -%}
 
   {%- if name == 'main' -%}

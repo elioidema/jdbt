@@ -8,7 +8,8 @@
 
 
 /* {# keep logic under old macro name for backwards compatibility #} */
-{% macro create_table_as(temporary, relation, compiled_code, language='sql') -%}
+{% macro create_table_as(temporary, relation, compiled_code, language) %}
+    {%- set language = language if language is not none else 'sql' -%}
   {# backward compatibility for create_table_as that does not support language #}
   {% if language == "sql" %}
     {{ default__create_table_as(temporary, relation, compiled_code)}}

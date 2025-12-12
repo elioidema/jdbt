@@ -191,7 +191,8 @@ open class MigrateCommand :
         }
 
         // Step 3: Handle default arguments (existing functionality)
-        val macroRegex = Regex("""\{%\s*macro\s+(\w+)\s*\(([^)]*)\)\s*%\}""")
+        // Updated regex to handle whitespace control: {%- macro ... -%}
+        val macroRegex = Regex("""\{%-?\s*macro\s+(\w+)\s*\(([^)]*)\)\s*-?%\}""")
 
         macroRegex.findAll(newContent).forEach { matchResult ->
             val fullMatch = matchResult.value
@@ -249,6 +250,9 @@ open class MigrateCommand :
 
         // 5. Remove additional DBT runtime functions
         result = removeRuntimeFunctions(result)
+
+        // 6. Remove loop control statements (break, continue) - not supported by Jinjava
+        result = removeLoopControlStatements(result)
 
         return result
     }
@@ -357,6 +361,21 @@ open class MigrateCommand :
         return result
     }
 
+    /** Remove loop control statements (break, continue) which are not supported by Jinjava. */
+    private fun removeLoopControlStatements(content: String): String {
+        var result = content
+
+        // Remove {% break %} and {%- break -%}
+        val breakPattern = """\{%-?\s*break\s*-?%\}""".toRegex()
+        result = breakPattern.replace(result, "")
+
+        // Remove {% continue %} and {%- continue -%}
+        val continuePattern = """\{%-?\s*continue\s*-?%\}""".toRegex()
+        result = continuePattern.replace(result, "")
+
+        return result
+    }
+
     /**
      * Check if a file should be skipped during migration. Skip files in materializations/ directory
      * or containing {% materialization %} blocks.
@@ -428,7 +447,7 @@ open class MigrateCommand :
     }
 
     private fun transformMacro(argsString: String): Triple<String, String, Int> {
-        val args = argsString.split(",").map { it.trim() }
+        val args = parseArguments(argsString)
         val newArgs = mutableListOf<String>()
         val setStatements = StringBuilder()
 
@@ -448,6 +467,63 @@ open class MigrateCommand :
         }
 
         return Triple(newArgs.joinToString(", "), setStatements.toString().trimEnd(), newArgs.size)
+    }
+
+    /**
+     * Parse macro arguments, handling nested quotes properly. Example: delimiter_text="','" should
+     * be parsed as one argument.
+     */
+    private fun parseArguments(argsString: String): List<String> {
+        val args = mutableListOf<String>()
+        var current = StringBuilder()
+        var inQuotes = false
+        var quoteChar = ' '
+        var i = 0
+
+        while (i < argsString.length) {
+            val ch = argsString[i]
+
+            when {
+                // Handle quote characters
+                (ch == '"' || ch == '\'') -> {
+                    if (!inQuotes) {
+                        inQuotes = true
+                        quoteChar = ch
+                        current.append(ch)
+                    } else if (ch == quoteChar) {
+                        // Check if it's escaped
+                        if (i > 0 && argsString[i - 1] == '\\') {
+                            current.append(ch)
+                        } else {
+                            inQuotes = false
+                            current.append(ch)
+                        }
+                    } else {
+                        // Different quote char while in quotes - just append
+                        current.append(ch)
+                    }
+                }
+                // Handle comma separator (only outside quotes)
+                ch == ',' && !inQuotes -> {
+                    if (current.isNotEmpty()) {
+                        args.add(current.toString().trim())
+                        current = StringBuilder()
+                    }
+                }
+                // Regular character
+                else -> {
+                    current.append(ch)
+                }
+            }
+            i++
+        }
+
+        // Add last argument
+        if (current.isNotEmpty()) {
+            args.add(current.toString().trim())
+        }
+
+        return args
     }
 
     // Returns true if file was modified

@@ -24,7 +24,8 @@
   {{ return(col_names) }}
 {% endmacro %}
 
-{% macro get_empty_subquery_sql(select_sql, select_sql_header=none) -%}
+{% macro get_empty_subquery_sql(select_sql, select_sql_header) %}
+    {%- set select_sql_header = select_sql_header if select_sql_header is not none else none -%}
   {{ return(default__get_empty_subquery_sql(select_sql, select_sql_header)) }}
 {% endmacro %}
 
@@ -70,7 +71,8 @@
     {%- endif -%}
 {% endmacro %}
 
-{% macro get_column_schema_from_query(select_sql, select_sql_header=none) -%}
+{% macro get_column_schema_from_query(select_sql, select_sql_header) %}
+    {%- set select_sql_header = select_sql_header if select_sql_header is not none else none -%}
     {% set columns = [] %}
     {# -- Using an 'empty subquery' here to get the same schema as the given select_sql statement, without necessitating a data scan.#}
     {% set sql = get_empty_subquery_sql(select_sql, select_sql_header) %}
@@ -106,7 +108,9 @@
 {% endmacro %}
 
 
-{% macro alter_relation_add_remove_columns(relation, add_columns = none, remove_columns = none) -%}
+{% macro alter_relation_add_remove_columns(relation, add_columns, remove_columns) %}
+    {%- set add_columns = add_columns if add_columns is not none else none -%}
+    {%- set remove_columns = remove_columns if remove_columns is not none else none -%}
   {{ return(default__alter_relation_add_remove_columns(relation, add_columns, remove_columns)) }}
 {% endmacro %}
 

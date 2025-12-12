@@ -18,7 +18,9 @@
 {% endmacro %}
 
 
-{% macro persist_docs(relation, model, for_relation=true, for_columns=true) -%}
+{% macro persist_docs(relation, model, for_relation, for_columns) %}
+    {%- set for_relation = for_relation if for_relation is not none else true -%}
+    {%- set for_columns = for_columns if for_columns is not none else true -%}
   {{ return(default__persist_docs(relation, model, for_relation, for_columns)) }}
 {% endmacro %}
 

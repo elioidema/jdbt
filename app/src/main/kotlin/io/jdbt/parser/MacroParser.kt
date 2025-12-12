@@ -16,17 +16,30 @@ import kotlin.streams.asSequence
 class MacroParser {
 
     /**
-     * Load all macros from the specified directories.
+     * Load all macros from the specified directories with priority-based override.
+     *
+     * Loading priority (later overrides earlier):
+     * 1. System macros (macros/)
+     * 2. DBT default macros (default/)
+     * 3. Adapter-specific macros (adapters/postgres/)
+     * 4. User project macros (from macroDirs)
      *
      * @param macroDirs List of directories to search for macro files
-     * @return List of parsed Macro objects
+     * @return Map of macro name to Macro object (later macros override earlier ones)
      */
     fun loadMacros(macroDirs: List<Path>): List<Macro> {
-        val macros = mutableListOf<Macro>()
+        val macroMap = mutableMapOf<String, Macro>()
 
-        // Load system macros
-        macros.addAll(loadSystemMacros())
+        // 1. Load system macros (lowest priority)
+        loadSystemMacros().forEach { macroMap[it.name] = it }
 
+        // 2. Load DBT default macros
+        loadResourceMacros("default").forEach { macroMap[it.name] = it }
+
+        // 3. Load adapter-specific macros (postgres)
+        loadResourceMacros("adapters/postgres").forEach { macroMap[it.name] = it }
+
+        // 4. Load user project macros (highest priority - can override everything)
         for (dir in macroDirs) {
             if (!Files.exists(dir) || !Files.isDirectory(dir)) {
                 continue
@@ -37,14 +50,14 @@ class MacroParser {
                     .filter { Files.isRegularFile(it) && it.extension == "sql" }
                     .forEach { file ->
                         try {
-                            macros.addAll(parseMacroFile(file))
+                            parseMacroFile(file).forEach { macroMap[it.name] = it }
                         } catch (e: Exception) {
                             println("Warning: Failed to parse macro file $file: ${e.message}")
                         }
                     }
         }
 
-        return macros
+        return macroMap.values.toList()
     }
 
     /**
@@ -77,6 +90,80 @@ class MacroParser {
                 println("Warning: System macro $fileName not found")
             }
         }
+        return macros
+    }
+
+    /**
+     * Load macros from a resource directory recursively.
+     *
+     * @param resourceSubdir Subdirectory under resources/ to load from (e.g., "default",
+     * "adapters/postgres")
+     * @return List of macros found in the resource directory
+     */
+    private fun loadResourceMacros(resourceSubdir: String): List<Macro> {
+        val macros = mutableListOf<Macro>()
+
+        try {
+            // Get the resource URL for the directory
+            val resourceUrl = javaClass.classLoader.getResource(resourceSubdir)
+
+            if (resourceUrl != null) {
+                // Handle both file system and JAR resources
+                val uri = resourceUrl.toURI()
+
+                if (uri.scheme == "jar") {
+                    // Running from JAR - need to read from JAR file system
+                    val fs =
+                            try {
+                                java.nio.file.FileSystems.newFileSystem(
+                                        uri,
+                                        emptyMap<String, Any>()
+                                )
+                            } catch (e: java.nio.file.FileSystemAlreadyExistsException) {
+                                java.nio.file.FileSystems.getFileSystem(uri)
+                            }
+
+                    val resourcePath = fs.getPath("/$resourceSubdir")
+                    if (Files.exists(resourcePath)) {
+                        Files.walk(resourcePath)
+                                .asSequence()
+                                .filter {
+                                    Files.isRegularFile(it) && it.toString().endsWith(".sql")
+                                }
+                                .forEach { file ->
+                                    try {
+                                        val content = Files.readString(file)
+                                        macros.addAll(parseMacroContent(content, file))
+                                    } catch (e: Exception) {
+                                        println(
+                                                "Warning: Failed to parse resource macro $file: ${e.message}"
+                                        )
+                                    }
+                                }
+                    }
+                } else {
+                    // Running from file system (development)
+                    val resourcePath = Path.of(uri)
+                    if (Files.exists(resourcePath)) {
+                        Files.walk(resourcePath)
+                                .asSequence()
+                                .filter { Files.isRegularFile(it) && it.extension == "sql" }
+                                .forEach { file ->
+                                    try {
+                                        macros.addAll(parseMacroFile(file))
+                                    } catch (e: Exception) {
+                                        println(
+                                                "Warning: Failed to parse resource macro $file: ${e.message}"
+                                        )
+                                    }
+                                }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            println("Warning: Failed to load resource macros from $resourceSubdir: ${e.message}")
+        }
+
         return macros
     }
 

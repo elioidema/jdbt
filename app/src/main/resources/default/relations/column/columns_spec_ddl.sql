@@ -58,7 +58,7 @@
     {%- for this_col in yaml_columns -%}
       {%- if this_col['name'] == sql_col['name'] -%}
         {%- do yaml_col.append(this_col) -%}
-        {%- break -%}
+        
       {%- endif -%}
     {%- endfor -%}
     {%- if not yaml_col -%}

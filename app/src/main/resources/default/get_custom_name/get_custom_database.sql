@@ -13,11 +13,15 @@
 
 #}
 
-{% macro generate_database_name(custom_database_name=none, node=none) -%}
+{% macro generate_database_name(custom_database_name, node) %}
+    {%- set custom_database_name = custom_database_name if custom_database_name is not none else none -%}
+    {%- set node = node if node is not none else none -%}
     {% do return(default__generate_database_name(custom_database_name, node)) %}
 {%- endmacro %}
 
-{% macro default__generate_database_name(custom_database_name=none, node=none) -%}
+{% macro default__generate_database_name(custom_database_name, node) %}
+    {%- set custom_database_name = custom_database_name if custom_database_name is not none else none -%}
+    {%- set node = node if node is not none else none -%}
     {%- set default_database = target.database -%}
     {%- if custom_database_name is none -%}
 

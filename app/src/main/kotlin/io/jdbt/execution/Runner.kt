@@ -134,26 +134,34 @@ class Runner(
                     val start = System.currentTimeMillis()
                     var rows = 0
                     try {
-                        // Use macros for materialization
-                        // We safely pass the SQL as a context variable to avoid quoting issues
+                        // Create Relation object for DBT macros
+                        val relation = io.jdbt.model.Relation.fromString(targetName)
+
+                        // DBT macros expect (temporary, relation, sql)
+                        // System macros expect (target_relation, sql)
                         val contextVars =
-                                mapOf("target_relation" to targetName, "sql" to finalSqlStatement)
+                                mapOf(
+                                        "temporary" to false,
+                                        "relation" to relation,
+                                        "target_relation" to targetName,
+                                        "sql" to finalSqlStatement
+                                )
 
                         val finalSql =
                                 when (materialized) {
                                     "table" ->
                                             templateEngine.render(
-                                                    "{{ create_table_as(target_relation, sql) }}",
+                                                    "{{ postgres__create_table_as(temporary, relation, sql) }}",
                                                     contextVars
                                             )
                                     "view" ->
                                             templateEngine.render(
-                                                    "{{ create_view_as(target_relation, sql) }}",
+                                                    "{{ default__create_view_as(relation, sql) }}",
                                                     contextVars
                                             )
                                     else ->
                                             templateEngine.render(
-                                                    "{{ create_view_as(target_relation, sql) }}",
+                                                    "{{ default__create_view_as(relation, sql) }}",
                                                     contextVars
                                             )
                                 }

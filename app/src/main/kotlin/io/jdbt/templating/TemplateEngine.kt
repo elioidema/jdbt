@@ -70,6 +70,8 @@ class TemplateEngine(
                 val specificImpl = implementations.find { it.second == adapterName }
                 val targetMacro = specificImpl?.first ?: defaultImpl.first
 
+                // Call implementation macro using proper Jinja syntax
+                // The implementation outputs SQL directly, so we just call it
                 definitions.append("{{ $targetMacro($argsCall) }}")
                 definitions.append("{% endmacro %}")
             }

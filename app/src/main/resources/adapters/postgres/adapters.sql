@@ -1,17 +1,16 @@
 {% macro postgres__create_table_as(temporary, relation, sql) -%}
   {%- set unlogged = config.get('unlogged', default=false) -%}
   
-
+  {# Add DROP to match system macro behavior - DBT handles this in materialization logic #}
+  drop table if exists {{ relation }} cascade;
   
-
   create {% if temporary -%}
     temporary
   {%- elif unlogged -%}
     unlogged
   {%- endif %} table {{ relation }}
   {% set contract_config = config.get('contract') %}
-  {% if contract_config.enforced %}
-    {{ get_assert_columns_equivalent(sql) }}
+  {% if contract_config.enforced %}\n    {{ get_assert_columns_equivalent(sql) }}
   {% endif -%}
   {% if contract_config.enforced and (not temporary) -%}
       {{ get_table_columns_and_constraints() }} ;
@@ -43,56 +42,89 @@
 {%- endmacro %}
 
 {% macro postgres__create_schema(relation) -%}
-  {% if relation.database -%}
-    {{  }}
-  {%- endif -%}
+  
   {%- call statement('create_schema') -%}
     create schema if not exists {{ relation.without_identifier().include(database=False) }}
   {%- endcall -%}
 {% endmacro %}
 
 {% macro postgres__drop_schema(relation) -%}
-  {% if relation.database -%}
-    {{  }}
-  {%- endif -%}
+  
   {%- call statement('drop_schema') -%}
     drop schema if exists {{ relation.without_identifier().include(database=False) }} cascade
   {%- endcall -%}
 {% endmacro %}
 
 {% macro postgres__get_columns_in_relation(relation) -%}
-  
-  {% set table = [].table %}
+  {% call statement('get_columns_in_relation', fetch_result=True) %}
+      select
+          column_name,
+          data_type,
+          character_maximum_length,
+          numeric_precision,
+          numeric_scale
+
+      from {{ relation.information_schema('columns') }}
+      where table_name = '{{ relation.identifier }}'
+        {% if relation.schema %}
+        and table_schema = '{{ relation.schema }}'
+        {% endif %}
+      order by ordinal_position
+
+  {% endcall %}
+  {% set table = [] %}
   {{ return(sql_convert_columns_in_relation(table)) }}
 {% endmacro %}
 
 
 {% macro postgres__list_relations_without_caching(schema_relation) %}
-  
-  
+  {% call statement('list_relations_without_caching', fetch_result=True) -%}
+    select
+      '{{ schema_relation.database }}' as database,
+      tablename as name,
+      schemaname as schema,
+      'table' as type
+    from pg_tables
+    where schemaname ilike '{{ schema_relation.schema }}'
+    union all
+    select
+      '{{ schema_relation.database }}' as database,
+      viewname as name,
+      schemaname as schema,
+      'view' as type
+    from pg_views
+    where schemaname ilike '{{ schema_relation.schema }}'
+    union all
+    select
+      '{{ schema_relation.database }}' as database,
+      matviewname as name,
+      schemaname as schema,
+      'materialized_view' as type
+    from pg_matviews
+    where schemaname ilike '{{ schema_relation.schema }}'
+  {% endcall %}
+  {{ return([]) }}
 {% endmacro %}
 
 {% macro postgres__information_schema_name(database) -%}
-  {% if database_name -%}
-    {{  }}
-  {%- endif -%}
+  
   information_schema
 {%- endmacro %}
 
 {% macro postgres__list_schemas(database) %}
-  {% if database -%}
-    {{  }}
-  {%- endif -%}
   
-  
+  {% call statement('list_schemas', fetch_result=True, auto_begin=False) %}
+    select distinct nspname from pg_namespace
+  {% endcall %}
+  {{ return([]) }}
 {% endmacro %}
 
 {% macro postgres__check_schema_exists(information_schema, schema) -%}
-  {% if information_schema.database -%}
-    {{  }}
-  {%- endif -%}
   
-  
+  {% call statement('check_schema_exists', fetch_result=True, auto_begin=False) %}
+    select count(*) from pg_namespace where nspname = '{{ schema }}'
+  {% endcall %}
+  {{ return([]) }}
 {% endmacro %}
 
 {#

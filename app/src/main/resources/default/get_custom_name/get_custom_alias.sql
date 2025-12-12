@@ -13,11 +13,15 @@
 
 #}
 
-{% macro generate_alias_name(custom_alias_name=none, node=none) -%}
+{% macro generate_alias_name(custom_alias_name, node) %}
+    {%- set custom_alias_name = custom_alias_name if custom_alias_name is not none else none -%}
+    {%- set node = node if node is not none else none -%}
     {% do return(default__generate_alias_name(custom_alias_name, node)) %}
 {%- endmacro %}
 
-{% macro default__generate_alias_name(custom_alias_name=none, node=none) -%}
+{% macro default__generate_alias_name(custom_alias_name, node) %}
+    {%- set custom_alias_name = custom_alias_name if custom_alias_name is not none else none -%}
+    {%- set node = node if node is not none else none -%}
 
     {%- if custom_alias_name -%}
 
