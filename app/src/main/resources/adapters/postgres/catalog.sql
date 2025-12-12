@@ -7,7 +7,7 @@
       But we won't fail in the case where there are multiple quoting-difference-only dbs, which is better.
     #}
     {% set database = information_schema.database %}
-    {{ adapter.verify_database(database) }}
+    {{  }}
 
     select
         '{{ database }}' as table_database,
@@ -54,7 +54,7 @@
 
   {%- endcall -%}
 
-  {{ return(load_result('catalog').table) }}
+  
 {%- endmacro %}
 
 

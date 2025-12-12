@@ -1,5 +1,5 @@
 {% macro bool_or(expression) -%}
-    {{ return(adapter.dispatch('bool_or', 'dbt') (expression)) }}
+    {{ return(default__bool_or (expression)) }}
 {% endmacro %}
 
 {% macro default__bool_or(expression) -%}

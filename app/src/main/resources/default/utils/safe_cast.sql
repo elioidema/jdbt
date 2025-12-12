@@ -1,5 +1,5 @@
 {% macro safe_cast(field, type) %}
-  {{ return(adapter.dispatch('safe_cast', 'dbt') (field, type)) }}
+  {{ return(default__safe_cast (field, type)) }}
 {% endmacro %}
 
 {% macro default__safe_cast(field, type) %}

@@ -1,5 +1,5 @@
 {% macro get_replace_view_sql(relation, sql) %}
-    {{- adapter.dispatch('get_replace_view_sql', 'dbt')(relation, sql) -}}
+    {{- default__get_replace_view_sql(relation, sql) -}}
 {% endmacro %}
 
 
@@ -32,7 +32,7 @@
       type='view') -%}
   {% set grant_config = config.get('grants') %}
 
-  {{ run_hooks(pre_hooks) }}
+  
 
   -- If there's a table with the same name and we weren't told to full refresh,
   -- that's an error. If we were told to full refresh, drop it. This behavior differs
@@ -42,14 +42,12 @@
   {%- endif -%}
 
   -- build model
-  {% call statement('main') -%}
-    {{ get_create_view_as_sql(target_relation, sql) }}
-  {%- endcall %}
+  
 
   {% set should_revoke = should_revoke(exists_as_view, full_refresh_mode=True) %}
   {% do apply_grants(target_relation, grant_config, should_revoke=should_revoke) %}
 
-  {{ run_hooks(post_hooks) }}
+  
 
   {{ return({'relations': [target_relation]}) }}
 
@@ -57,7 +55,7 @@
 
 
 {% macro handle_existing_table(full_refresh, old_relation) %}
-    {{ adapter.dispatch('handle_existing_table', 'dbt')(full_refresh, old_relation) }}
+    {{ default__handle_existing_table(full_refresh, old_relation) }}
 {% endmacro %}
 
 {% macro default__handle_existing_table(full_refresh, old_relation) %}

@@ -1,6 +1,6 @@
 {% macro get_replace_sql(existing_relation, target_relation, sql) %}
     {{- log('Applying REPLACE to: ' ~ existing_relation) -}}
-    {{- adapter.dispatch('get_replace_sql', 'dbt')(existing_relation, target_relation, sql) -}}
+    {{- default__get_replace_sql(existing_relation, target_relation, sql) -}}
 {% endmacro %}
 
 

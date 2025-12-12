@@ -13,7 +13,7 @@
 #}
 
 {% macro copy_grants() %}
-    {{ return(adapter.dispatch('copy_grants', 'dbt')()) }}
+    {{ return(default__copy_grants()) }}
 {% endmacro %}
 
 {% macro default__copy_grants() %}
@@ -31,7 +31,7 @@
 #}
 
 {% macro support_multiple_grantees_per_dcl_statement() %}
-    {{ return(adapter.dispatch('support_multiple_grantees_per_dcl_statement', 'dbt')()) }}
+    {{ return(default__support_multiple_grantees_per_dcl_statement()) }}
 {% endmacro %}
 
 {%- macro default__support_multiple_grantees_per_dcl_statement() -%}
@@ -39,7 +39,8 @@
 {%- endmacro -%}
 
 
-{% macro should_revoke(existing_relation, full_refresh_mode=True) %}
+{% macro should_revoke(existing_relation, full_refresh_mode) %}
+    {%- set full_refresh_mode = full_refresh_mode if full_refresh_mode is not none else True -%}
 
     {% if not existing_relation %}
         {#-- The table doesn't already exist, so no grants to copy over --#}
@@ -57,7 +58,7 @@
 {# ------- DCL STATEMENT TEMPLATES --------- #}
 
 {% macro get_show_grant_sql(relation) %}
-    {{ return(adapter.dispatch("get_show_grant_sql", "dbt")(relation)) }}
+    {{ return(default__get_show_grant_sql(relation)) }}
 {% endmacro %}
 
 {% macro default__get_show_grant_sql(relation) %}
@@ -66,7 +67,7 @@
 
 
 {% macro get_grant_sql(relation, privilege, grantees) %}
-    {{ return(adapter.dispatch('get_grant_sql', 'dbt')(relation, privilege, grantees)) }}
+    {{ return(default__get_grant_sql(relation, privilege, grantees)) }}
 {% endmacro %}
 
 {%- macro default__get_grant_sql(relation, privilege, grantees) -%}
@@ -75,7 +76,7 @@
 
 
 {% macro get_revoke_sql(relation, privilege, grantees) %}
-    {{ return(adapter.dispatch('get_revoke_sql', 'dbt')(relation, privilege, grantees)) }}
+    {{ return(default__get_revoke_sql(relation, privilege, grantees)) }}
 {% endmacro %}
 
 {%- macro default__get_revoke_sql(relation, privilege, grantees) -%}
@@ -86,7 +87,7 @@
 {# ------- RUNTIME APPLICATION --------- #}
 
 {% macro get_dcl_statement_list(relation, grant_config, get_dcl_macro) %}
-    {{ return(adapter.dispatch('get_dcl_statement_list', 'dbt')(relation, grant_config, get_dcl_macro)) }}
+    {{ return(default__get_dcl_statement_list(relation, grant_config, get_dcl_macro)) }}
 {% endmacro %}
 
 {%- macro default__get_dcl_statement_list(relation, grant_config, get_dcl_macro) -%}
@@ -113,7 +114,7 @@
 
 
 {% macro call_dcl_statements(dcl_statement_list) %}
-    {{ return(adapter.dispatch("call_dcl_statements", "dbt")(dcl_statement_list)) }}
+    {{ return(default__call_dcl_statements(dcl_statement_list)) }}
 {% endmacro %}
 
 {% macro default__call_dcl_statements(dcl_statement_list) %}
@@ -124,19 +125,16 @@
       -- Some databases do not support this. Those adapters will need to override this macro
       -- to run each statement individually.
     #}
-    {% call statement('grants') %}
-        {% for dcl_statement in dcl_statement_list %}
-            {{ dcl_statement }};
-        {% endfor %}
-    {% endcall %}
+    
 {% endmacro %}
 
 
 {% macro apply_grants(relation, grant_config, should_revoke) %}
-    {{ return(adapter.dispatch("apply_grants", "dbt")(relation, grant_config, should_revoke)) }}
+    {{ return(default__apply_grants(relation, grant_config, should_revoke)) }}
 {% endmacro %}
 
-{% macro default__apply_grants(relation, grant_config, should_revoke=True) %}
+{% macro default__apply_grants(relation, grant_config, should_revoke) %}
+    {%- set should_revoke = should_revoke if should_revoke is not none else True -%}
     {#-- If grant_config is {} or None, this is a no-op --#}
     {% if grant_config %}
         {% if should_revoke %}

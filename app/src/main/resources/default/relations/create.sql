@@ -1,6 +1,6 @@
 {%- macro get_create_sql(relation, sql) -%}
     {{- log('Applying CREATE to: ' ~ relation) -}}
-    {{- adapter.dispatch('get_create_sql', 'dbt')(relation, sql) -}}
+    {{- default__get_create_sql(relation, sql) -}}
 {%- endmacro -%}
 
 

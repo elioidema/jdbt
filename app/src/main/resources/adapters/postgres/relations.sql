@@ -43,7 +43,7 @@
 
   {%- endcall -%}
 
-  {{ return(load_result('relations').table) }}
+  
 {% endmacro %}
 
 {% macro postgres_get_relations() %}

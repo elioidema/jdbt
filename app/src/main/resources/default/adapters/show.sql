@@ -15,7 +15,7 @@
     to the calling macro.
 #}
 {%- macro get_limit_subquery_sql(sql, limit) -%}
-  {{ adapter.dispatch('get_limit_sql', 'dbt')(sql, limit) }}
+  {{ default__get_limit_sql(sql, limit) }}
 {%- endmacro -%}
 
 {% macro default__get_limit_sql(sql, limit) %}

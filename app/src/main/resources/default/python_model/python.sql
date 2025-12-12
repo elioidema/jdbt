@@ -1,5 +1,5 @@
 {% macro resolve_model_name(input_model_name) %}
-    {{ return(adapter.dispatch('resolve_model_name', 'dbt')(input_model_name)) }}
+    {{ return(default__resolve_model_name(input_model_name)) }}
 {% endmacro %}
 
 {%- macro default__resolve_model_name(input_model_name) -%}

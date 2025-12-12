@@ -1,5 +1,5 @@
 {%- macro get_table_columns_and_constraints() -%}
-  {{ adapter.dispatch('get_table_columns_and_constraints', 'dbt')() }}
+  {{ default__get_table_columns_and_constraints() }}
 {%- endmacro -%}
 
 {% macro default__get_table_columns_and_constraints() -%}
@@ -21,7 +21,7 @@
 {% endmacro %}
 
 {%- macro get_assert_columns_equivalent(sql) -%}
-  {{ adapter.dispatch('get_assert_columns_equivalent', 'dbt')(sql) }}
+  {{ default__get_assert_columns_equivalent(sql) }}
 {%- endmacro -%}
 
 {% macro default__get_assert_columns_equivalent(sql) -%}
@@ -76,7 +76,7 @@
 {% macro format_columns(columns) %}
   {% set formatted_columns = [] %}
   {% for column in columns %}
-    {%- set formatted_column = adapter.dispatch('format_column', 'dbt')(column) -%}
+    {%- set formatted_column = default__format_column(column) -%}
     {%- do formatted_columns.append(formatted_column) -%}
   {% endfor %}
   {{ return(formatted_columns) }}

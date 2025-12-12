@@ -1,5 +1,5 @@
 {% macro concat(fields) -%}
-  {{ return(adapter.dispatch('concat', 'dbt')(fields)) }}
+  {{ return(default__concat(fields)) }}
 {%- endmacro %}
 
 {% macro default__concat(fields) -%}

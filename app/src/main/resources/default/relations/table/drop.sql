@@ -5,7 +5,7 @@ actually executes the drop, and `get_drop_sql`, which returns the template.
 */ #}
 
 {% macro drop_table(relation) -%}
-    {{- adapter.dispatch('drop_table', 'dbt')(relation) -}}
+    {{- default__drop_table(relation) -}}
 {%- endmacro %}
 
 

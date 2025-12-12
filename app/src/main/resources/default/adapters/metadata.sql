@@ -1,5 +1,5 @@
 {% macro get_catalog_relations(information_schema, relations) -%}
-  {{ return(adapter.dispatch('get_catalog_relations', 'dbt')(information_schema, relations)) }}
+  {{ return(default__get_catalog_relations(information_schema, relations)) }}
 {%- endmacro %}
 
 {% macro default__get_catalog_relations(information_schema, relations) -%}
@@ -12,7 +12,7 @@
 {%- endmacro %}
 
 {% macro get_catalog(information_schema, schemas) -%}
-  {{ return(adapter.dispatch('get_catalog', 'dbt')(information_schema, schemas)) }}
+  {{ return(default__get_catalog(information_schema, schemas)) }}
 {%- endmacro %}
 
 {% macro default__get_catalog(information_schema, schemas) -%}
@@ -27,7 +27,7 @@
 
 
 {% macro information_schema_name(database) %}
-  {{ return(adapter.dispatch('information_schema_name', 'dbt')(database)) }}
+  {{ return(default__information_schema_name(database)) }}
 {% endmacro %}
 
 {% macro default__information_schema_name(database) -%}
@@ -40,7 +40,7 @@
 
 
 {% macro list_schemas(database) -%}
-  {{ return(adapter.dispatch('list_schemas', 'dbt')(database)) }}
+  {{ return(default__list_schemas(database)) }}
 {% endmacro %}
 
 {% macro default__list_schemas(database) -%}
@@ -54,7 +54,7 @@
 
 
 {% macro check_schema_exists(information_schema, schema) -%}
-  {{ return(adapter.dispatch('check_schema_exists', 'dbt')(information_schema, schema)) }}
+  {{ return(default__check_schema_exists(information_schema, schema)) }}
 {% endmacro %}
 
 {% macro default__check_schema_exists(information_schema, schema) -%}
@@ -69,7 +69,7 @@
 
 
 {% macro list_relations_without_caching(schema_relation) %}
-  {{ return(adapter.dispatch('list_relations_without_caching', 'dbt')(schema_relation)) }}
+  {{ return(default__list_relations_without_caching(schema_relation)) }}
 {% endmacro %}
 
 {% macro default__list_relations_without_caching(schema_relation) %}
@@ -78,7 +78,7 @@
 {% endmacro %}
 
 {% macro get_catalog_for_single_relation(relation) %}
-  {{ return(adapter.dispatch('get_catalog_for_single_relation', 'dbt')(relation)) }}
+  {{ return(default__get_catalog_for_single_relation(relation)) }}
 {% endmacro %}
 
 {% macro default__get_catalog_for_single_relation(relation) %}
@@ -87,7 +87,7 @@
 {% endmacro %}
 
 {% macro get_relations() %}
-  {{ return(adapter.dispatch('get_relations', 'dbt')()) }}
+  {{ return(default__get_relations()) }}
 {% endmacro %}
 
 {% macro default__get_relations() %}
@@ -96,7 +96,7 @@
 {% endmacro %}
 
 {% macro get_relation_last_modified(information_schema, relations) %}
-  {{ return(adapter.dispatch('get_relation_last_modified', 'dbt')(information_schema, relations)) }}
+  {{ return(default__get_relation_last_modified(information_schema, relations)) }}
 {% endmacro %}
 
 {% macro default__get_relation_last_modified(information_schema, relations) %}

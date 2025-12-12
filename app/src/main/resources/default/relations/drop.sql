@@ -1,6 +1,6 @@
 {%- macro get_drop_sql(relation) -%}
     {{- log('Applying DROP to: ' ~ relation) -}}
-    {{- adapter.dispatch('get_drop_sql', 'dbt')(relation) -}}
+    {{- default__get_drop_sql(relation) -}}
 {%- endmacro -%}
 
 
@@ -24,13 +24,11 @@
 
 
 {% macro drop_relation(relation) -%}
-    {{ return(adapter.dispatch('drop_relation', 'dbt')(relation)) }}
+    {{ return(default__drop_relation(relation)) }}
 {% endmacro %}
 
 {% macro default__drop_relation(relation) -%}
-    {% call statement('drop_relation', auto_begin=False) -%}
-        {{ get_drop_sql(relation) }}
-    {%- endcall %}
+    
 {% endmacro %}
 
 

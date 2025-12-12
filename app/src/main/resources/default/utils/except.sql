@@ -1,5 +1,5 @@
 {% macro except() %}
-  {{ return(adapter.dispatch('except', 'dbt')()) }}
+  {{ return(default__except()) }}
 {% endmacro %}
 
 {% macro default__except() %}

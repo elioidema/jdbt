@@ -1,5 +1,5 @@
 {% macro drop_schema_named(schema_name) %}
-    {{ return(adapter.dispatch('drop_schema_named', 'dbt') (schema_name)) }}
+    {{ return(default__drop_schema_named (schema_name)) }}
 {% endmacro %}
 
 {% macro default__drop_schema_named(schema_name) %}

@@ -1,5 +1,5 @@
 {% macro intersect() %}
-  {{ return(adapter.dispatch('intersect', 'dbt')()) }}
+  {{ return(default__intersect()) }}
 {% endmacro %}
 
 {% macro default__intersect() %}

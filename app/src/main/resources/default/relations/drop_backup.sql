@@ -1,6 +1,6 @@
 {%- macro get_drop_backup_sql(relation) -%}
     {{- log('Applying DROP BACKUP to: ' ~ relation) -}}
-    {{- adapter.dispatch('get_drop_backup_sql', 'dbt')(relation) -}}
+    {{- default__get_drop_backup_sql(relation) -}}
 {%- endmacro -%}
 
 

@@ -1,5 +1,5 @@
 {% macro length(expression) -%}
-    {{ return(adapter.dispatch('length', 'dbt') (expression)) }}
+    {{ return(default__length (expression)) }}
 {% endmacro %}
 
 {% macro default__length(expression) %}

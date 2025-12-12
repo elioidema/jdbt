@@ -5,7 +5,7 @@ actually executes the drop, and `get_drop_sql`, which returns the template.
 */ #}
 
 {% macro drop_materialized_view(relation) -%}
-    {{- adapter.dispatch('drop_materialized_view', 'dbt')(relation) -}}
+    {{- default__drop_materialized_view(relation) -}}
 {%- endmacro %}
 
 

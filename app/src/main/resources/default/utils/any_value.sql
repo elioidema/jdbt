@@ -1,5 +1,5 @@
 {% macro any_value(expression) -%}
-    {{ return(adapter.dispatch('any_value', 'dbt') (expression)) }}
+    {{ return(default__any_value (expression)) }}
 {% endmacro %}
 
 {% macro default__any_value(expression) -%}

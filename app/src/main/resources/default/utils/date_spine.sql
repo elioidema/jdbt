@@ -1,5 +1,5 @@
 {% macro get_intervals_between(start_date, end_date, datepart) -%}
-    {{ return(adapter.dispatch('get_intervals_between', 'dbt')(start_date, end_date, datepart)) }}
+    {{ return(default__get_intervals_between(start_date, end_date, datepart)) }}
 {%- endmacro %}
 
 {% macro default__get_intervals_between(start_date, end_date, datepart) -%}
@@ -9,7 +9,7 @@
 
     {%- endcall -%}
 
-    {%- set value_list = load_result('get_intervals_between') -%}
+    {%- set value_list = [] -%}
 
     {%- if value_list and value_list['data'] -%}
         {%- set values = value_list['data'] | map(attribute=0) | list %}
@@ -24,7 +24,7 @@
 
 
 {% macro date_spine(datepart, start_date, end_date) %}
-    {{ return(adapter.dispatch('date_spine', 'dbt')(datepart, start_date, end_date)) }}
+    {{ return(default__date_spine(datepart, start_date, end_date)) }}
 {%- endmacro %}
 
 {% macro default__date_spine(datepart, start_date, end_date) %}

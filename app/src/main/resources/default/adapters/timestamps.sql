@@ -1,5 +1,5 @@
 {%- macro current_timestamp() -%}
-    {{ adapter.dispatch('current_timestamp', 'dbt')() }}
+    {{ default__current_timestamp() }}
 {%- endmacro -%}
 
 {% macro default__current_timestamp() -%}
@@ -8,7 +8,7 @@
 {%- endmacro %}
 
 {%- macro snapshot_get_time() -%}
-    {{ adapter.dispatch('snapshot_get_time', 'dbt')() }}
+    {{ default__snapshot_get_time() }}
 {%- endmacro -%}
 
 {% macro default__snapshot_get_time() %}
@@ -16,7 +16,7 @@
 {% endmacro %}
 
 {% macro get_snapshot_get_time_data_type() %}
-    {% set snapshot_time = adapter.dispatch('snapshot_get_time', 'dbt')() %}
+    {% set snapshot_time = default__snapshot_get_time() %}
     {% set time_data_type_sql = 'select ' ~ snapshot_time ~ ' as dbt_snapshot_time' %}
     {% set snapshot_time_column_schema = get_column_schema_from_query(time_data_type_sql) %}
     {% set time_data_type = snapshot_time_column_schema[0].dtype %}
@@ -36,7 +36,7 @@
 #} */
 
 {% macro current_timestamp_backcompat() %}
-    {{ return(adapter.dispatch('current_timestamp_backcompat', 'dbt')()) }}
+    {{ return(default__current_timestamp_backcompat()) }}
 {% endmacro %}
 
 {% macro default__current_timestamp_backcompat() %}
@@ -44,9 +44,9 @@
 {% endmacro %}
 
 {% macro current_timestamp_in_utc_backcompat() %}
-    {{ return(adapter.dispatch('current_timestamp_in_utc_backcompat', 'dbt')()) }}
+    {{ return(default__current_timestamp_in_utc_backcompat()) }}
 {% endmacro %}
 
 {% macro default__current_timestamp_in_utc_backcompat() %}
-    {{ return(adapter.dispatch('current_timestamp_backcompat', 'dbt')()) }}
+    {{ return(default__current_timestamp_backcompat()) }}
 {% endmacro %}

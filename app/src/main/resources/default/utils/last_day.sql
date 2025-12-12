@@ -1,5 +1,5 @@
 {% macro last_day(date, datepart) %}
-  {{ return(adapter.dispatch('last_day', 'dbt') (date, datepart)) }}
+  {{ return(default__last_day (date, datepart)) }}
 {% endmacro %}
 
 {%- macro default_last_day(date, datepart) -%}

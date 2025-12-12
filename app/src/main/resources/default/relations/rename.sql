@@ -1,6 +1,6 @@
 {%- macro get_rename_sql(relation, new_name) -%}
     {{- log('Applying RENAME to: ' ~ relation) -}}
-    {{- adapter.dispatch('get_rename_sql', 'dbt')(relation, new_name) -}}
+    {{- default__get_rename_sql(relation, new_name) -}}
 {%- endmacro -%}
 
 
@@ -24,12 +24,10 @@
 
 
 {% macro rename_relation(from_relation, to_relation) -%}
-  {{ return(adapter.dispatch('rename_relation', 'dbt')(from_relation, to_relation)) }}
+  {{ return(default__rename_relation(from_relation, to_relation)) }}
 {% endmacro %}
 
 {% macro default__rename_relation(from_relation, to_relation) -%}
-  {% set target_name = adapter.quote_as_configured(to_relation.identifier, 'identifier') %}
-  {% call statement('rename_relation') -%}
-    alter table {{ from_relation.render() }} rename to {{ target_name }}
-  {%- endcall %}
+  {% set target_name = adapter.quote(to_relation.identifier, 'identifier') %}
+  
 {% endmacro %}

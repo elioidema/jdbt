@@ -1,5 +1,5 @@
 {%- macro string_literal(value) -%}
-  {{ return(adapter.dispatch('string_literal', 'dbt') (value)) }}
+  {{ return(default__string_literal (value)) }}
 {%- endmacro -%}
 
 {% macro default__string_literal(value) -%}

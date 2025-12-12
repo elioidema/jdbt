@@ -7,7 +7,7 @@
     intermediate_relation
 ) %}
     {{- log('Applying ALTER to: ' ~ relation) -}}
-    {{- adapter.dispatch('get_alter_materialized_view_as_sql', 'dbt')(
+    {{- default__get_alter_materialized_view_as_sql(
         relation,
         configuration_changes,
         sql,
@@ -46,7 +46,7 @@
     Either way, `get_materialized_view_configuration_changes` needs to align with `get_alter_materialized_view_as_sql`.
     #} */
     {{- log('Determining configuration changes on: ' ~ existing_relation) -}}
-    {%- do return(adapter.dispatch('get_materialized_view_configuration_changes', 'dbt')(existing_relation, new_config)) -%}
+    {%- do return(default__get_materialized_view_configuration_changes(existing_relation, new_config)) -%}
 {% endmacro %}
 
 

@@ -1,5 +1,5 @@
 {% macro equals(expr1, expr2) %}
-    {{ return(adapter.dispatch('equals', 'dbt') (expr1, expr2)) }}
+    {{ return(default__equals (expr1, expr2)) }}
 {%- endmacro %}
 
 {% macro default__equals(expr1, expr2) -%}

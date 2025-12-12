@@ -1,5 +1,5 @@
 {% macro get_replace_table_sql(relation, sql) %}
-    {{- adapter.dispatch('get_replace_table_sql', 'dbt')(relation, sql) -}}
+    {{- default__get_replace_table_sql(relation, sql) -}}
 {% endmacro %}
 
 

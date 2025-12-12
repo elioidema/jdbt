@@ -1,5 +1,5 @@
 {% macro get_rename_view_sql(relation, new_name) %}
-    {{- adapter.dispatch('get_rename_view_sql', 'dbt')(relation, new_name) -}}
+    {{- default__get_rename_view_sql(relation, new_name) -}}
 {% endmacro %}
 
 

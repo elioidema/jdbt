@@ -1,18 +1,20 @@
-{% macro make_intermediate_relation(base_relation, suffix='__dbt_tmp') %}
-  {{ return(adapter.dispatch('make_intermediate_relation', 'dbt')(base_relation, suffix)) }}
+{% macro make_intermediate_relation(base_relation, suffix) %}
+    {%- set suffix = suffix if suffix is not none else '__dbt_tmp' -%}
+  {{ return(default__make_intermediate_relation(base_relation, suffix)) }}
 {% endmacro %}
 
 {% macro default__make_intermediate_relation(base_relation, suffix) %}
     {{ return(default__make_temp_relation(base_relation, suffix)) }}
 {% endmacro %}
 
-{% macro make_temp_relation(base_relation, suffix='__dbt_tmp') %}
+{% macro make_temp_relation(base_relation, suffix) %}
+    {%- set suffix = suffix if suffix is not none else '__dbt_tmp' -%}
   {#-- This ensures microbatch batches get unique temp relations to avoid clobbering --#}
   {% if suffix == '__dbt_tmp' and model.batch %}
     {% set suffix = suffix ~ '_' ~ model.batch.id %}
   {% endif %}
 
-  {{ return(adapter.dispatch('make_temp_relation', 'dbt')(base_relation, suffix)) }}
+  {{ return(default__make_temp_relation(base_relation, suffix)) }}
 {% endmacro %}
 
 {% macro default__make_temp_relation(base_relation, suffix) %}
@@ -23,8 +25,9 @@
     {{ return(temp_relation) }}
 {% endmacro %}
 
-{% macro make_backup_relation(base_relation, backup_relation_type, suffix='__dbt_backup') %}
-    {{ return(adapter.dispatch('make_backup_relation', 'dbt')(base_relation, backup_relation_type, suffix)) }}
+{% macro make_backup_relation(base_relation, backup_relation_type, suffix) %}
+    {%- set suffix = suffix if suffix is not none else '__dbt_backup' -%}
+    {{ return(default__make_backup_relation(base_relation, backup_relation_type, suffix)) }}
 {% endmacro %}
 
 {% macro default__make_backup_relation(base_relation, backup_relation_type, suffix) %}
@@ -38,18 +41,16 @@
 
 
 {% macro truncate_relation(relation) -%}
-  {{ return(adapter.dispatch('truncate_relation', 'dbt')(relation)) }}
+  {{ return(default__truncate_relation(relation)) }}
 {% endmacro %}
 
 {% macro default__truncate_relation(relation) -%}
-  {% call statement('truncate_relation') -%}
-    truncate table {{ relation.render() }}
-  {%- endcall %}
+  
 {% endmacro %}
 
 
 {% macro get_or_create_relation(database, schema, identifier, type) -%}
-  {{ return(adapter.dispatch('get_or_create_relation', 'dbt')(database, schema, identifier, type)) }}
+  {{ return(default__get_or_create_relation(database, schema, identifier, type)) }}
 {% endmacro %}
 
 {% macro default__get_or_create_relation(database, schema, identifier, type) %}

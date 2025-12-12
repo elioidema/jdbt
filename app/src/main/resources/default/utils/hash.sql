@@ -1,5 +1,5 @@
 {% macro hash(field) -%}
-  {{ return(adapter.dispatch('hash', 'dbt') (field)) }}
+  {{ return(default__hash (field)) }}
 {%- endmacro %}
 
 {% macro default__hash(field) -%}

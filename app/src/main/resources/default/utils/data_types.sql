@@ -1,7 +1,7 @@
 {# string  -------------------------------------------------     #}
 
 {%- macro type_string() -%}
-  {{ return(adapter.dispatch('type_string', 'dbt')()) }}
+  {{ return(default__type_string()) }}
 {%- endmacro -%}
 
 {% macro default__type_string() %}
@@ -16,7 +16,7 @@
 {# timestamp  -------------------------------------------------     #}
 
 {%- macro type_timestamp() -%}
-  {{ return(adapter.dispatch('type_timestamp', 'dbt')()) }}
+  {{ return(default__type_timestamp()) }}
 {%- endmacro -%}
 
 {% macro default__type_timestamp() %}
@@ -52,7 +52,7 @@ The TIMESTAMP_* variation associated with TIMESTAMP is specified by the TIMESTAM
 {# float  -------------------------------------------------     #}
 
 {%- macro type_float() -%}
-  {{ return(adapter.dispatch('type_float', 'dbt')()) }}
+  {{ return(default__type_float()) }}
 {%- endmacro -%}
 
 {% macro default__type_float() %}
@@ -62,7 +62,7 @@ The TIMESTAMP_* variation associated with TIMESTAMP is specified by the TIMESTAM
 {# numeric  -------------------------------------------------     #}
 
 {%- macro type_numeric() -%}
-  {{ return(adapter.dispatch('type_numeric', 'dbt')()) }}
+  {{ return(default__type_numeric()) }}
 {%- endmacro -%}
 
 /*
@@ -91,7 +91,7 @@ the precision and scale explicitly.)
 {# bigint  -------------------------------------------------     #}
 
 {%- macro type_bigint() -%}
-  {{ return(adapter.dispatch('type_bigint', 'dbt')()) }}
+  {{ return(default__type_bigint()) }}
 {%- endmacro -%}
 
 -- We don't have a conversion type for 'bigint' in TYPE_LABELS,
@@ -106,7 +106,7 @@ the precision and scale explicitly.)
 {# int  -------------------------------------------------     #}
 
 {%- macro type_int() -%}
-  {{ return(adapter.dispatch('type_int', 'dbt')()) }}
+  {{ return(default__type_int()) }}
 {%- endmacro -%}
 
 {%- macro default__type_int() -%}
@@ -119,7 +119,7 @@ the precision and scale explicitly.)
 {# bool  -------------------------------------------------     #}
 
 {%- macro type_boolean() -%}
-  {{ return(adapter.dispatch('type_boolean', 'dbt')()) }}
+  {{ return(default__type_boolean()) }}
 {%- endmacro -%}
 
 {%- macro default__type_boolean() -%}

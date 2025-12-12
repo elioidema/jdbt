@@ -1,5 +1,5 @@
 {% macro create_schema(relation) -%}
-  {{ adapter.dispatch('create_schema', 'dbt')(relation) }}
+  {{ default__create_schema(relation) }}
 {% endmacro %}
 
 {% macro default__create_schema(relation) -%}
@@ -10,7 +10,7 @@
 
 
 {% macro drop_schema(relation) -%}
-  {{ adapter.dispatch('drop_schema', 'dbt')(relation) }}
+  {{ default__drop_schema(relation) }}
 {% endmacro %}
 
 {% macro default__drop_schema(relation) -%}

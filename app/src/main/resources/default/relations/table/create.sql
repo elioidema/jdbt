@@ -1,5 +1,5 @@
 {% macro get_create_table_as_sql(temporary, relation, sql) -%}
-  {{ adapter.dispatch('get_create_table_as_sql', 'dbt')(temporary, relation, sql) }}
+  {{ default__get_create_table_as_sql(temporary, relation, sql) }}
 {%- endmacro %}
 
 {% macro default__get_create_table_as_sql(temporary, relation, sql) -%}
@@ -11,17 +11,17 @@
 {% macro create_table_as(temporary, relation, compiled_code, language='sql') -%}
   {# backward compatibility for create_table_as that does not support language #}
   {% if language == "sql" %}
-    {{ adapter.dispatch('create_table_as', 'dbt')(temporary, relation, compiled_code)}}
+    {{ default__create_table_as(temporary, relation, compiled_code)}}
   {% else %}
-    {{ adapter.dispatch('create_table_as', 'dbt')(temporary, relation, compiled_code, language) }}
+    {{ default__create_table_as(temporary, relation, compiled_code, language) }}
   {% endif %}
 
 {%- endmacro %}
 
 {% macro default__create_table_as(temporary, relation, sql) -%}
-  {%- set sql_header = config.get('sql_header', none) -%}
+  
 
-  {{ sql_header if sql_header is not none }}
+  
 
   create {% if temporary: -%}temporary{%- endif %} table
     {{ relation.include(database=(not temporary), schema=(not temporary)) }}
@@ -49,11 +49,11 @@
 
 
 {% macro get_select_subquery(sql) %}
-  {{ return(adapter.dispatch('get_select_subquery', 'dbt')(sql)) }}
+  {{ return(default__get_select_subquery(sql)) }}
 {% endmacro %}
 
 {% macro default__get_select_subquery(sql) %}
-    select {{ adapter.dispatch('get_column_names', 'dbt')() }}
+    select {{ default__get_column_names() }}
     from (
         {{ sql }}
     ) as model_subq

@@ -1,5 +1,5 @@
 {% macro get_columns_in_relation(relation) -%}
-  {{ return(adapter.dispatch('get_columns_in_relation', 'dbt')(relation)) }}
+  {{ return(default__get_columns_in_relation(relation)) }}
 {% endmacro %}
 
 {% macro default__get_columns_in_relation(relation) -%}
@@ -11,7 +11,7 @@
 {% macro sql_convert_columns_in_relation(table) -%}
   {% set columns = [] %}
   {% for row in table %}
-    {% do columns.append(api.Column(*row)) %}
+    {% do columns.append(dict(row)) %}
   {% endfor %}
   {{ return(columns) }}
 {% endmacro %}
@@ -25,14 +25,15 @@
 {% endmacro %}
 
 {% macro get_empty_subquery_sql(select_sql, select_sql_header=none) -%}
-  {{ return(adapter.dispatch('get_empty_subquery_sql', 'dbt')(select_sql, select_sql_header)) }}
+  {{ return(default__get_empty_subquery_sql(select_sql, select_sql_header)) }}
 {% endmacro %}
 
 {#
   Builds a query that results in the same schema as the given select_sql statement, without necessitating a data scan.
   Useful for running a query in a 'pre-flight' context, such as model contract enforcement (assert_columns_equivalent macro).
 #}
-{% macro default__get_empty_subquery_sql(select_sql, select_sql_header=none) %}
+{% macro default__get_empty_subquery_sql(select_sql, select_sql_header) %}
+    {%- set select_sql_header = select_sql_header if select_sql_header is not none else none -%}
     {%- if select_sql_header is not none -%}
     {{ select_sql_header }}
     {%- endif -%}
@@ -44,7 +45,7 @@
 {% endmacro %}
 
 {% macro get_empty_schema_sql(columns) -%}
-  {{ return(adapter.dispatch('get_empty_schema_sql', 'dbt')(columns)) }}
+  {{ return(default__get_empty_schema_sql(columns)) }}
 {% endmacro %}
 
 {% macro default__get_empty_schema_sql(columns) %}
@@ -73,24 +74,22 @@
     {% set columns = [] %}
     {# -- Using an 'empty subquery' here to get the same schema as the given select_sql statement, without necessitating a data scan.#}
     {% set sql = get_empty_subquery_sql(select_sql, select_sql_header) %}
-    {% set column_schema = adapter.get_column_schema_from_query(sql) %}
+    {% set column_schema = [] %}
     {{ return(column_schema) }}
 {% endmacro %}
 
 -- here for back compat
 {% macro get_columns_in_query(select_sql) -%}
-  {{ return(adapter.dispatch('get_columns_in_query', 'dbt')(select_sql)) }}
+  {{ return(default__get_columns_in_query(select_sql)) }}
 {% endmacro %}
 
 {% macro default__get_columns_in_query(select_sql) %}
-    {% call statement('get_columns_in_query', fetch_result=True, auto_begin=False) -%}
-        {{ get_empty_subquery_sql(select_sql) }}
-    {% endcall %}
-    {{ return(load_result('get_columns_in_query').table.columns | map(attribute='name') | list) }}
+    
+    
 {% endmacro %}
 
 {% macro alter_column_type(relation, column_name, new_column_type) -%}
-  {{ return(adapter.dispatch('alter_column_type', 'dbt')(relation, column_name, new_column_type)) }}
+  {{ return(default__alter_column_type(relation, column_name, new_column_type)) }}
 {% endmacro %}
 
 {% macro default__alter_column_type(relation, column_name, new_column_type) -%}
@@ -102,18 +101,13 @@
   #}
   {%- set tmp_column = column_name + "__dbt_alter" -%}
 
-  {% call statement('alter_column_type') %}
-    alter table {{ relation.render() }} add column {{ adapter.quote(tmp_column) }} {{ new_column_type }};
-    update {{ relation.render() }} set {{ adapter.quote(tmp_column) }} = {{ adapter.quote(column_name) }};
-    alter table {{ relation.render() }} drop column {{ adapter.quote(column_name) }} cascade;
-    alter table {{ relation.render() }} rename column {{ adapter.quote(tmp_column) }} to {{ adapter.quote(column_name) }}
-  {% endcall %}
+  
 
 {% endmacro %}
 
 
 {% macro alter_relation_add_remove_columns(relation, add_columns = none, remove_columns = none) -%}
-  {{ return(adapter.dispatch('alter_relation_add_remove_columns', 'dbt')(relation, add_columns, remove_columns)) }}
+  {{ return(default__alter_relation_add_remove_columns(relation, add_columns, remove_columns)) }}
 {% endmacro %}
 
 {% macro default__alter_relation_add_remove_columns(relation, add_columns, remove_columns) %}
@@ -139,6 +133,6 @@
 
   {%- endset -%}
 
-  {% do run_query(sql) %}
+  
 
 {% endmacro %}

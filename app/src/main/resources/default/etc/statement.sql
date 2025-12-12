@@ -44,9 +44,7 @@ The macro override naming method (spark__statement) only works for macros which 
 
 {# a user-friendly interface into statements #}
 {% macro run_query(sql) %}
-  {% call statement("run_query_statement", fetch_result=true, auto_begin=false) %}
-    {{ sql }}
-  {% endcall %}
+  
 
-  {% do return(load_result("run_query_statement").table) %}
+  {% do return([].table) %}
 {% endmacro %}

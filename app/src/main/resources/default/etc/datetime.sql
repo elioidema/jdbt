@@ -10,7 +10,10 @@
 {% endmacro %}
 
 
-{% macro dates_in_range(start_date_str, end_date_str=none, in_fmt="%Y%m%d", out_fmt="%Y%m%d") %}
+{% macro dates_in_range(start_date_str, end_date_str, in_fmt, out_fmt) %}
+    {%- set end_date_str = end_date_str if end_date_str is not none else none -%}
+    {%- set in_fmt = in_fmt if in_fmt is not none else "%Y%m%d" -%}
+    {%- set out_fmt = out_fmt if out_fmt is not none else "%Y%m%d" -%}
     {% set end_date_str = start_date_str if end_date_str is none else end_date_str %}
 
     {% set start_date = convert_datetime(start_date_str, in_fmt) %}
@@ -39,7 +42,8 @@
 {% endmacro %}
 
 
-{% macro partition_range(raw_partition_date, date_fmt='%Y%m%d') %}
+{% macro partition_range(raw_partition_date, date_fmt) %}
+    {%- set date_fmt = date_fmt if date_fmt is not none else '%Y%m%d' -%}
     {% set partition_range = (raw_partition_date | string).split(",") %}
 
     {% if (partition_range | length) == 1 %}
