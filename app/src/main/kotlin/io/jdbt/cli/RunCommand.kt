@@ -9,15 +9,11 @@ import com.github.ajalt.clikt.parameters.types.path
 import io.jdbt.execution.DagVisualizer
 import io.jdbt.execution.DatabaseAdapter
 import io.jdbt.execution.JdbcDatabaseAdapter
-import io.jdbt.execution.ModelSelector
+import io.jdbt.execution.ModelExecutor
 import io.jdbt.execution.Runner
-import io.jdbt.parser.MacroParser
-import io.jdbt.parser.ModelParser
 import io.jdbt.parser.ProfileParser
-import io.jdbt.parser.ProjectParser
 import io.jdbt.templating.TemplateEngine
 import java.nio.file.Path
-import kotlin.io.path.listDirectoryEntries
 
 class RunCommand : CliktCommand(name = "run", help = "Run the models") {
     val projectDir by
@@ -43,57 +39,27 @@ class RunCommand : CliktCommand(name = "run", help = "Run the models") {
             echo("Running JDBT project in $projectDir")
             echo("Absolute path: ${projectDir.toAbsolutePath()}")
 
-            val projectParser = ProjectParser()
-            val config = projectParser.parseProjectConfig(projectDir)
+            // Use ModelExecutor for shared logic
+            val executor = ModelExecutor(projectDir)
+            val result = executor.processModels(select, exclude) { echo(it) }
 
-            echo("Project: ${config.name} version ${config.version}")
-
-            // Load macros
-            val macroParser = MacroParser()
-            val macroDirs = config.macroPaths.map { projectDir.resolve(it) }
-            val macros = macroParser.loadMacros(macroDirs)
-            echo("Loaded ${macros.size} macros")
-
-            // Parse models
-            val modelParser = ModelParser(macros)
-            val models =
-                    config.modelPaths.flatMap { path ->
-                        val modelDir = projectDir.resolve(path)
-                        if (modelDir.toFile().exists()) {
-                            modelDir.listDirectoryEntries("*.sql").map {
-                                modelParser.parseModel(it)
-                            }
-                        } else {
-                            emptyList()
-                        }
-                    }
-
-            echo("Found ${models.size} models")
-
-            // Apply model selection
-            val selector = ModelSelector(models, projectDir)
-            val selectedModels = selector.select(select, exclude)
-
-            if (select.isNotEmpty() || exclude.isNotEmpty()) {
-                echo("Selected ${selectedModels.size} models after applying filters")
-                if (selectedModels.isEmpty()) {
-                    echo("No models selected. Exiting.")
-                    return
-                }
+            if (result.selectedModels.isEmpty()) {
+                echo("No models selected. Exiting.")
+                return
             }
 
             if (visualizeDag) {
                 val visualizer = DagVisualizer()
-                visualizer.visualize(selectedModels)
+                visualizer.visualize(result.selectedModels)
             }
 
-            // Parse profiles
+            // Parse profiles for database connection
             val profileParser = ProfileParser()
             val profiles = profileParser.parseProfiles(projectDir)
-            val profileName = config.profile
+            val profileName = result.projectName // Use project name for profile lookup
             val profile = profiles[profileName]
 
-            // Setup Runner
+            // Setup database adapter
             val adapter: DatabaseAdapter =
                     if (profile != null) {
                         val targetName = profile.target
@@ -107,62 +73,40 @@ class RunCommand : CliktCommand(name = "run", help = "Run the models") {
                             )
                             JdbcDatabaseAdapter(targetConfig, projectDir)
                         } else {
-                            // Fallback mock
-                            object : DatabaseAdapter {
-                                override fun execute(sql: String): Int {
-                                    echo("Executing SQL: $sql")
-                                    return 0
-                                }
-                                override fun executeQuery(sql: String): List<Map<String, Any>> =
-                                        emptyList()
-                                override fun addComment(
-                                        objectType: String,
-                                        objectName: String,
-                                        comment: String
-                                ) {
-                                    echo("Adding comment to $objectName: $comment")
-                                }
-                                override fun createSchemaIfNotExists(schema: String) {
-                                    echo("Creating schema if not exists: $schema")
-                                }
-                                override fun getDefaultSchema(): String? = null
-                                override fun getAdapterName(): String = "mock"
-                            }
+                            createMockAdapter()
                         }
                     } else {
-                        // Fallback mock
-                        object : DatabaseAdapter {
-                            override fun execute(sql: String): Int {
-                                echo("Executing SQL: $sql")
-                                return 0
-                            }
-                            override fun executeQuery(sql: String): List<Map<String, Any>> =
-                                    emptyList()
-                            override fun addComment(
-                                    objectType: String,
-                                    objectName: String,
-                                    comment: String
-                            ) {
-                                echo("Adding comment to $objectName: $comment")
-                            }
-                            override fun createSchemaIfNotExists(schema: String) {
-                                echo("Creating schema if not exists: $schema")
-                            }
-                            override fun getDefaultSchema(): String? = null
-                            override fun getAdapterName(): String = "mock"
-                        }
+                        createMockAdapter()
                     }
 
-            val engine = TemplateEngine(macros, adapter.getAdapterName())
+            val engine = TemplateEngine(result.macros, adapter.getAdapterName())
             val runner = Runner(adapter, engine, logSql)
 
-            runner.run(models, selectedModels)
+            runner.run(result.allModels, result.selectedModels)
 
             echo("Run complete!")
         } catch (e: Exception) {
             echo("Error: ${e.message}")
             e.printStackTrace()
             throw e
+        }
+    }
+
+    private fun createMockAdapter(): DatabaseAdapter {
+        return object : DatabaseAdapter {
+            override fun execute(sql: String): Int {
+                echo("Executing SQL: $sql")
+                return 0
+            }
+            override fun executeQuery(sql: String): List<Map<String, Any>> = emptyList()
+            override fun addComment(objectType: String, objectName: String, comment: String) {
+                echo("Adding comment to $objectName: $comment")
+            }
+            override fun createSchemaIfNotExists(schema: String) {
+                echo("Creating schema if not exists: $schema")
+            }
+            override fun getDefaultSchema(): String? = null
+            override fun getAdapterName(): String = "mock"
         }
     }
 }

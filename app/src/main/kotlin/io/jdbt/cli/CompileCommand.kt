@@ -6,15 +6,10 @@ import com.github.ajalt.clikt.parameters.options.multiple
 import com.github.ajalt.clikt.parameters.options.option
 import com.github.ajalt.clikt.parameters.types.path
 import io.jdbt.execution.Compiler
-import io.jdbt.execution.ModelSelector
-import io.jdbt.parser.MacroParser
-import io.jdbt.parser.ModelParser
-import io.jdbt.parser.ProfileParser
-import io.jdbt.parser.ProjectParser
+import io.jdbt.execution.ModelExecutor
 import io.jdbt.templating.TemplateEngine
 import java.nio.file.Path
 import kotlin.io.path.createDirectories
-import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.writeText
 
 class CompileCommand :
@@ -39,63 +34,22 @@ class CompileCommand :
             echo("Compiling JDBT project in $projectDir")
             echo("Absolute path: ${projectDir.toAbsolutePath()}")
 
-            val projectParser = ProjectParser()
-            val config = projectParser.parseProjectConfig(projectDir)
+            // Use ModelExecutor for shared logic
+            val executor = ModelExecutor(projectDir)
+            val result = executor.processModels(select, exclude) { echo(it) }
 
-            echo("Project: ${config.name} version ${config.version}")
-
-            // Load macros
-            val macroParser = MacroParser()
-            val macroDirs = config.macroPaths.map { projectDir.resolve(it) }
-            val macros = macroParser.loadMacros(macroDirs)
-            echo("Loaded ${macros.size} macros")
-
-            // Parse models
-            val modelParser = ModelParser(macros)
-            val models =
-                    config.modelPaths.flatMap { path ->
-                        val modelDir = projectDir.resolve(path)
-                        if (modelDir.toFile().exists()) {
-                            modelDir.listDirectoryEntries("*.sql").map {
-                                modelParser.parseModel(it)
-                            }
-                        } else {
-                            emptyList()
-                        }
-                    }
-
-            echo("Found ${models.size} models")
-
-            // Apply model selection
-            val selector = ModelSelector(models, projectDir)
-            val selectedModels = selector.select(select, exclude)
-
-            if (select.isNotEmpty() || exclude.isNotEmpty()) {
-                echo("Selected ${selectedModels.size} models after applying filters")
-                if (selectedModels.isEmpty()) {
-                    echo("No models selected. Exiting.")
-                    return
-                }
+            if (result.selectedModels.isEmpty()) {
+                echo("No models selected. Exiting.")
+                return
             }
 
-            // Get default schema from profile (if available)
-            val profileParser = ProfileParser()
-            val profiles = profileParser.parseProfiles(projectDir)
-            val profileName = config.profile
-            val profile = profiles[profileName]
-            val defaultSchema =
-                    profile?.let { p ->
-                        val targetName = p.target
-                        p.outputs[targetName]?.schema
-                    }
-
             // Compile models
-            val engine = TemplateEngine(macros)
-            val compiler = Compiler(engine, defaultSchema)
-            val compiledSql = compiler.compile(models, selectedModels)
+            val engine = TemplateEngine(result.macros)
+            val compiler = Compiler(engine, result.defaultSchema)
+            val compiledSql = compiler.compile(result.allModels, result.selectedModels)
 
             // Write compiled SQL to target/compiled/<project_name>/models/
-            val targetDir = projectDir.resolve("target/compiled/${config.name}/models")
+            val targetDir = projectDir.resolve("target/compiled/${result.projectName}/models")
             targetDir.createDirectories()
 
             compiledSql.forEach { (modelName, sql) ->

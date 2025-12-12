@@ -15,6 +15,13 @@ import kotlin.streams.asSequence
  */
 class MacroParser {
 
+    /** Metadata about a loaded macro including its category and source. */
+    data class MacroMetadata(
+            val macro: Macro,
+            val category: String, // "system", "default", "adapter", "user"
+            val sourcePath: String
+    )
+
     /**
      * Load all macros from the specified directories with priority-based override.
      *
@@ -40,24 +47,39 @@ class MacroParser {
         loadResourceMacros("adapters/postgres").forEach { macroMap[it.name] = it }
 
         // 4. Load user project macros (highest priority - can override everything)
-        for (dir in macroDirs) {
-            if (!Files.exists(dir) || !Files.isDirectory(dir)) {
-                continue
-            }
-
-            Files.walk(dir)
-                    .asSequence()
-                    .filter { Files.isRegularFile(it) && it.extension == "sql" }
-                    .forEach { file ->
-                        try {
-                            parseMacroFile(file).forEach { macroMap[it.name] = it }
-                        } catch (e: Exception) {
-                            println("Warning: Failed to parse macro file $file: ${e.message}")
-                        }
-                    }
-        }
+        loadUserProjectMacros(macroDirs).forEach { macroMap[it.name] = it }
 
         return macroMap.values.toList()
+    }
+
+    /**
+     * Load all macros with metadata about their category and source.
+     *
+     * @param macroDirs List of directories to search for macro files
+     * @return List of MacroMetadata objects with category and source information
+     */
+    fun loadMacrosWithMetadata(macroDirs: List<Path>): List<MacroMetadata> {
+        val metadata = mutableListOf<MacroMetadata>()
+
+        // 1. Load system macros
+        loadSystemMacros().forEach { metadata.add(MacroMetadata(it, "system", it.path.toString())) }
+
+        // 2. Load DBT default macros
+        loadResourceMacros("default").forEach {
+            metadata.add(MacroMetadata(it, "default", it.path.toString()))
+        }
+
+        // 3. Load adapter-specific macros
+        loadResourceMacros("adapters/postgres").forEach {
+            metadata.add(MacroMetadata(it, "adapter", it.path.toString()))
+        }
+
+        // 4. Load user project macros
+        loadUserProjectMacros(macroDirs).forEach {
+            metadata.add(MacroMetadata(it, "user", it.path.toString()))
+        }
+
+        return metadata
     }
 
     /**
@@ -162,6 +184,35 @@ class MacroParser {
             }
         } catch (e: Exception) {
             println("Warning: Failed to load resource macros from $resourceSubdir: ${e.message}")
+        }
+
+        return macros
+    }
+
+    /**
+     * Load macros from user project directories.
+     *
+     * @param macroDirs List of directories to search for macro files
+     * @return List of macros found in user project directories
+     */
+    private fun loadUserProjectMacros(macroDirs: List<Path>): List<Macro> {
+        val macros = mutableListOf<Macro>()
+
+        for (dir in macroDirs) {
+            if (!Files.exists(dir) || !Files.isDirectory(dir)) {
+                continue
+            }
+
+            Files.walk(dir)
+                    .asSequence()
+                    .filter { Files.isRegularFile(it) && it.extension == "sql" }
+                    .forEach { file ->
+                        try {
+                            macros.addAll(parseMacroFile(file))
+                        } catch (e: Exception) {
+                            println("Warning: Failed to parse macro file $file: ${e.message}")
+                        }
+                    }
         }
 
         return macros

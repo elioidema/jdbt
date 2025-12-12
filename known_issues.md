@@ -2,12 +2,6 @@
 
 This document tracks known issues in the JDBT DBT macro integration and the workarounds applied.
 
-## 0. Code review issues
-- CompileCommand.kt and RunCommand.kt share a lot of code in the run() method
-- In MacroParser.kt, point 4. Load user project macros should be moved to a separate method.
-- add an option to the run/compile command to list all macros that are loaded for the current adapter along with the path to the macro file and the category of the macro (system, default, adapter, user)
-
-
 ## 1. Direct Adapter-Specific Macro Calls
 
 **Issue**: The `Runner` directly calls `postgres__create_table_as()` and `default__create_view_as()` instead of using the DBT wrapper macros (`create_table_as()`, `create_view_as()`).
