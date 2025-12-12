@@ -35,6 +35,7 @@ class RunCommand : CliktCommand(name = "run", help = "Run the models") {
                     )
                     .multiple()
     val exclude by option("--exclude", help = "Specify models to exclude from the run").multiple()
+    val logSql by option("--log-sql", help = "Log executed SQL to console").flag(default = false)
 
     override fun run() {
         try {
@@ -125,6 +126,7 @@ class RunCommand : CliktCommand(name = "run", help = "Run the models") {
                                     echo("Creating schema if not exists: $schema")
                                 }
                                 override fun getDefaultSchema(): String? = null
+                                override fun getAdapterName(): String = "mock"
                             }
                         }
                     } else {
@@ -147,11 +149,12 @@ class RunCommand : CliktCommand(name = "run", help = "Run the models") {
                                 echo("Creating schema if not exists: $schema")
                             }
                             override fun getDefaultSchema(): String? = null
+                            override fun getAdapterName(): String = "mock"
                         }
                     }
 
-            val engine = TemplateEngine(macros)
-            val runner = Runner(adapter, engine)
+            val engine = TemplateEngine(macros, adapter.getAdapterName())
+            val runner = Runner(adapter, engine, logSql)
 
             runner.run(models, selectedModels)
 

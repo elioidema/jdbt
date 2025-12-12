@@ -80,6 +80,9 @@ select 1 as id, 'Hello JDBT' as message
 4. **Run the project**:
 ```bash
 ./gradlew run --args="run --project-dir /path/to/your/project"
+
+# Run with DDL logging enabled
+./gradlew run --args="run --project-dir /path/to/your/project --log-sql"
 ```
 
 Or on Windows:
@@ -222,11 +225,41 @@ If you're migrating existing DBT macros, see [MACRO_MIGRATION.md](MACRO_MIGRATIO
 
 ### Macro Best Practices
 
-- **Use descriptive names**: Make macro names clear and self-documenting
-- **Handle defaults**: Use conditional logic for optional parameters
-- **Document arguments**: Add comments explaining macro parameters
-- **Keep macros focused**: Each macro should do one thing well
 - **Test thoroughly**: Verify macro output with different inputs
+
+### Adapter Dispatch
+
+JDBT supports adapter-specific macro dispatch, allowing you to define database-specific implementations of your macros.
+
+**Naming Convention:**
+- Default implementation: `default__macro_name`
+- Adapter-specific: `postgres__macro_name`, `oracle__macro_name`, etc.
+
+**Usage:**
+Call the macro by its base name (e.g., `macro_name`). JDBT will automatically dispatch to the correct implementation based on the active profiled adapter.
+
+```jinja
+{% macro create_table_as(relation, sql) %}
+  {%- if adapter_name == 'postgres' -%}
+    {{ postgres__create_table_as(relation, sql) }}
+  {%- else -%}
+    {{ default__create_table_as(relation, sql) }}
+  {%- endif -%}
+{% endmacro %}
+```
+
+## Migrate Command
+
+JDBT provides a `migrate` command to help port existing DBT macros to JDBT format. This is particularly useful for handling DBT's `{% macro name(arg=value) %}` syntax which differs slightly in JDBT's Jinjava implementation.
+
+### Usage
+
+```bash
+# Migrate all macros in the project
+./gradlew run --args="migrate --project-dir /path/to/project"
+```
+
+The command scans `macros/` for files using DBT default argument syntax and converts them to a pattern supported by Jinjava, preserving the original logic. Original files are backed up with a `.original` extension.
 
 ## Model Selection Syntax
 
@@ -538,14 +571,14 @@ JDBT is built with a modular architecture:
 ## Roadmap
 
 - [x] Model selection syntax (`--select`, `--exclude`)
-- [x] Macro support
+- [x] Macro support (including System Macros and Dispatch)
+- [x] Migration tooling (`migrate` command)
 - [ ] Incremental materialization
 - [ ] Snapshot support
 - [ ] Test execution
 - [ ] Documentation generation
 - [ ] Additional database adapters (Snowflake, BigQuery, Redshift)
 - [ ] Parallel execution
-- [ ] Macro support
 
 ## Contributing
 

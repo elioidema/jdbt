@@ -11,21 +11,71 @@ data class ParsedMetadata(
         val tags: List<String> = emptyList()
 )
 
-class TemplateEngine(private val macros: List<io.jdbt.model.Macro> = emptyList()) {
+class TemplateEngine(
+        private val macros: List<io.jdbt.model.Macro> = emptyList(),
+        private val adapterName: String = "default"
+) {
     private val jinjava = Jinjava()
     private val macroDefinitions: String
 
     init {
-        // Build macro definitions string that will be prepended to templates
-        // Jinjava natively supports {% macro %} syntax
-        macroDefinitions =
-                if (macros.isNotEmpty()) {
-                    macros.joinToString("\n\n") { macro ->
-                        "{% macro ${macro.name}(${macro.arguments.joinToString(", ")}) %}\n${macro.body}\n{% endmacro %}"
-                    }
-                } else {
-                    ""
-                }
+        // Build macro definitions string
+        val definitions = StringBuilder()
+
+        // Group macros that might need dispatch
+        // Map: baseName -> list of (fullname, adapter)
+        // e.g. "create_table_as" -> [("default__create_table_as", "default"),
+        // ("postgres__create_table_as", "postgres")]
+        val dispatchMap =
+                mutableMapOf<
+                        String,
+                        MutableList<Pair<String, String>>>() // base -> [(funcName, adapter)]
+
+        // 1. Register all concrete macros and identify potential dispatch targets
+        macros.forEach { macro ->
+            val name = macro.name
+            // Basic heuristic: contains "__" implies adapter specific
+            // e.g. default__foo, postgres__foo
+            if (name.contains("__")) {
+                val parts = name.split("__", limit = 2)
+                val adapter = parts[0]
+                val base = parts[1]
+                dispatchMap.computeIfAbsent(base) { mutableListOf() }.add(name to adapter)
+            }
+            // Add concrete definition
+            // Add concrete definition
+            // Compact definition to minimize newlines: {% macro ... %}BODY{% endmacro %}
+            definitions.append(
+                    "{% macro ${macro.name}(${macro.arguments.joinToString(", ")}) %}${macro.body.trim()}{% endmacro %}"
+            )
+        }
+
+        // 2. Generate dispatch macros for base names
+        dispatchMap.forEach { (baseName, implementations) ->
+            // Use the arguments from the first implementation (assuming usage consistency)
+            val defaultImpl = implementations.find { it.second == "default" }
+
+            if (defaultImpl != null) {
+                // Find the macro object to get arguments
+                val macroObj = macros.find { it.name == defaultImpl.first }!!
+                val args = macroObj.arguments.joinToString(", ")
+                val argsCall =
+                        macroObj.arguments.joinToString(", ") { arg -> arg.split("=")[0].trim() }
+
+                definitions.append("{% macro $baseName($args) %}")
+
+                // Logic:
+                // {% if adapter_name == 'postgres' %}{{ postgres__base(...) }}{% else %}{{
+                // default__base(...) }}{% endif %}
+                val specificImpl = implementations.find { it.second == adapterName }
+                val targetMacro = specificImpl?.first ?: defaultImpl.first
+
+                definitions.append("{{ $targetMacro($argsCall) }}")
+                definitions.append("{% endmacro %}")
+            }
+        }
+
+        macroDefinitions = definitions.toString()
 
         jinjava.globalContext.registerFunction(
                 ELFunctionDefinition(
@@ -57,8 +107,8 @@ class TemplateEngine(private val macros: List<io.jdbt.model.Macro> = emptyList()
         )
     }
 
-    fun render(template: String, context: Map<String, String>): String {
-        JdbtFunctions.currentContext.set(context)
+    fun render(template: String, context: Map<String, Any>): String {
+        @Suppress("UNCHECKED_CAST") JdbtFunctions.currentContext.set(context as Map<String, String>)
         try {
             // Prepend macro definitions to the template
             val fullTemplate =
@@ -67,7 +117,7 @@ class TemplateEngine(private val macros: List<io.jdbt.model.Macro> = emptyList()
                     } else {
                         template
                     }
-            return jinjava.render(fullTemplate, emptyMap<String, Any>())
+            return jinjava.render(fullTemplate, context)
         } finally {
             JdbtFunctions.currentContext.remove()
         }

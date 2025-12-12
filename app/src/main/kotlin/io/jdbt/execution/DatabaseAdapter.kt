@@ -6,4 +6,5 @@ interface DatabaseAdapter {
     fun addComment(objectType: String, objectName: String, comment: String)
     fun createSchemaIfNotExists(schema: String)
     fun getDefaultSchema(): String?
+    fun getAdapterName(): String
 }

@@ -71,6 +71,7 @@ class TestCommand : CliktCommand(name = "test", help = "Run tests defined in the
                                 ) {}
                                 override fun createSchemaIfNotExists(schema: String) {}
                                 override fun getDefaultSchema(): String? = null
+                                override fun getAdapterName(): String = "mock"
                             }
                         }
                     } else {
@@ -88,6 +89,7 @@ class TestCommand : CliktCommand(name = "test", help = "Run tests defined in the
                             ) {}
                             override fun createSchemaIfNotExists(schema: String) {}
                             override fun getDefaultSchema(): String? = null
+                            override fun getAdapterName(): String = "mock"
                         }
                     }
 

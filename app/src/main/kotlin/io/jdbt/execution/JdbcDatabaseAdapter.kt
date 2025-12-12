@@ -18,7 +18,8 @@ class JdbcDatabaseAdapter(
     private fun createConnection(): Connection {
         val url =
                 when (config.type) {
-                    "postgres" -> "jdbc:postgresql://${config.host}:${config.port}/${config.dbname}"
+                    "postgres" ->
+                            "jdbc:postgresql://${config.host}:${config.port}/${config.dbname}?allowMultiQueries=true"
                     "oracle" -> "jdbc:oracle:thin:@${config.host}:${config.port}/${config.dbname}"
                     "duckdb", "file" -> {
                         // If path is provided, use it as database file. Otherwise in-memory.
@@ -108,5 +109,9 @@ class JdbcDatabaseAdapter(
 
     override fun getDefaultSchema(): String? {
         return config.schema
+    }
+
+    override fun getAdapterName(): String {
+        return config.type
     }
 }

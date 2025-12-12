@@ -5,10 +5,16 @@ import io.jdbt.templating.TemplateEngine
 import java.time.LocalDate
 import org.slf4j.LoggerFactory
 
-class Runner(private val adapter: DatabaseAdapter, private val templateEngine: TemplateEngine) {
+class Runner(
+        private val adapter: DatabaseAdapter,
+        private val templateEngine: TemplateEngine,
+        private val logSql: Boolean = false
+) {
     private val logger = LoggerFactory.getLogger(Runner::class.java)
 
     fun run(models: List<DbtModel>, selectedModels: List<DbtModel>? = null) {
+        // ... (rest of method, no change needed until logging)
+
         // Filter disabled models
         val activeModels = models.filter { it.config["enabled"] != false }
 
@@ -104,14 +110,7 @@ class Runner(private val adapter: DatabaseAdapter, private val templateEngine: T
                             renderedSql
                         }
 
-                val finalSql =
-                        when (materialized) {
-                            "table" -> "CREATE TABLE $targetName AS $finalSqlStatement"
-                            "view" -> "CREATE OR REPLACE VIEW $targetName AS $finalSqlStatement"
-                            else -> "CREATE OR REPLACE VIEW $targetName AS $finalSqlStatement"
-                        }
-
-                if (finalSql.isNotEmpty()) {
+                if (finalSqlStatement.isNotEmpty()) {
                     // Ensure schema exists if specified
                     val customSchema = model.config["schema"] as? String
                     if (customSchema != null) {
@@ -120,7 +119,13 @@ class Runner(private val adapter: DatabaseAdapter, private val templateEngine: T
                                 if (defaultSchema != null) "${defaultSchema}_${customSchema}"
                                 else customSchema
                         try {
-                            adapter.createSchemaIfNotExists(finalSchema)
+                            // Use macro for schema creation
+                            val schemaSql =
+                                    templateEngine.render(
+                                            "{{ create_schema(schema_name) }}",
+                                            mapOf("schema_name" to finalSchema)
+                                    )
+                            adapter.execute(schemaSql)
                         } catch (e: Exception) {
                             logger.warn("Failed to create schema $finalSchema: ${e.message}")
                         }
@@ -129,11 +134,33 @@ class Runner(private val adapter: DatabaseAdapter, private val templateEngine: T
                     val start = System.currentTimeMillis()
                     var rows = 0
                     try {
-                        // For tables, we drop and recreate to ensure fresh data (full refresh)
-                        if (materialized == "table") {
-                            adapter.execute("DROP TABLE IF EXISTS $targetName CASCADE")
-                        }
+                        // Use macros for materialization
+                        // We safely pass the SQL as a context variable to avoid quoting issues
+                        val contextVars =
+                                mapOf("target_relation" to targetName, "sql" to finalSqlStatement)
 
+                        val finalSql =
+                                when (materialized) {
+                                    "table" ->
+                                            templateEngine.render(
+                                                    "{{ create_table_as(target_relation, sql) }}",
+                                                    contextVars
+                                            )
+                                    "view" ->
+                                            templateEngine.render(
+                                                    "{{ create_view_as(target_relation, sql) }}",
+                                                    contextVars
+                                            )
+                                    else ->
+                                            templateEngine.render(
+                                                    "{{ create_view_as(target_relation, sql) }}",
+                                                    contextVars
+                                            )
+                                }
+
+                        if (logSql) {
+                            logger.info("Executing DDL: $finalSql")
+                        }
                         adapter.execute(finalSql)
 
                         // Explicitly count rows for tables
