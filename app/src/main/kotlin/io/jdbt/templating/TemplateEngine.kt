@@ -17,6 +17,13 @@ class TemplateEngine(
 ) {
     private val jinjava = Jinjava()
     private val macroDefinitions: String
+    private val usedMacros = mutableSetOf<String>()
+
+    /** Get the set of macro names that were used during rendering. */
+    fun getUsedMacros(): Set<String> = usedMacros.toSet()
+
+    /** Clear the used macros tracking. */
+    fun clearUsedMacros() = usedMacros.clear()
 
     init {
         // Build macro definitions string
@@ -43,8 +50,6 @@ class TemplateEngine(
                 dispatchMap.computeIfAbsent(base) { mutableListOf() }.add(name to adapter)
             }
             // Add concrete definition
-            // Add concrete definition
-            // Compact definition to minimize newlines: {% macro ... %}BODY{% endmacro %}
             definitions.append(
                     "{% macro ${macro.name}(${macro.arguments.joinToString(", ")}) %}${macro.body.trim()}{% endmacro %}"
             )
@@ -109,19 +114,30 @@ class TemplateEngine(
         )
     }
 
-    fun render(template: String, context: Map<String, Any>): String {
-        @Suppress("UNCHECKED_CAST") JdbtFunctions.currentContext.set(context as Map<String, String>)
-        try {
-            // Prepend macro definitions to the template
-            val fullTemplate =
-                    if (macroDefinitions.isNotEmpty()) {
-                        "$macroDefinitions\n\n$template"
-                    } else {
-                        template
-                    }
-            return jinjava.render(fullTemplate, context)
-        } finally {
-            JdbtFunctions.currentContext.remove()
+    fun render(template: String, context: Map<String, Any> = emptyMap()): String {
+        // Track macros used in this template
+        trackMacrosInTemplate(template)
+
+        // Prepend macro definitions to the template
+        val fullTemplate =
+                if (macroDefinitions.isNotEmpty()) {
+                    "$macroDefinitions\n\n$template"
+                } else {
+                    template
+                }
+        return jinjava.render(fullTemplate, context)
+    }
+
+    /** Track which macros are referenced in a template. */
+    private fun trackMacrosInTemplate(template: String) {
+        // Find all macro calls in the template: {{ macro_name(...) }}
+        val macroCallPattern = Regex("""\{\{[^}]*?(\w+)\s*\([^}]*?\)""")
+        macroCallPattern.findAll(template).forEach { match ->
+            val macroName = match.groupValues[1]
+            // Check if this is a known macro
+            if (macros.any { it.name == macroName }) {
+                usedMacros.add(macroName)
+            }
         }
     }
 

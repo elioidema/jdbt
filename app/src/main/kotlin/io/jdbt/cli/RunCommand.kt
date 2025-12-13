@@ -32,6 +32,9 @@ class RunCommand : CliktCommand(name = "run", help = "Run the models") {
                     .multiple()
     val exclude by option("--exclude", help = "Specify models to exclude from the run").multiple()
     val logSql by option("--log-sql", help = "Log executed SQL to console").flag(default = false)
+    val listMacros by
+            option("--list-macros", help = "List all macros used during execution")
+                    .flag(default = false)
 
     override fun run() {
         try {
@@ -85,6 +88,21 @@ class RunCommand : CliktCommand(name = "run", help = "Run the models") {
             runner.run(result.allModels, result.selectedModels)
 
             echo("Run complete!")
+
+            // List used macros if requested
+            if (listMacros) {
+                val usedMacros = engine.getUsedMacros().sorted()
+                echo("\n=== Macros Used (${usedMacros.size}) ===")
+                usedMacros.forEach { macroName ->
+                    // Find the macro to get its source
+                    val macro = result.macros.find { it.name == macroName }
+                    if (macro != null) {
+                        echo("  - $macroName (${macro.path})")
+                    } else {
+                        echo("  - $macroName")
+                    }
+                }
+            }
         } catch (e: Exception) {
             echo("Error: ${e.message}")
             e.printStackTrace()

@@ -48,6 +48,8 @@ Built with Kotlin and designed for performance, JDBT supports the core DBT featu
 - **Ephemeral Models as CTEs** - Recursive dependency resolution with proper topological ordering
 - **DBT-Style Logging** - Execution time tracking and row count reporting
 - **Macro Migration** - Automated conversion of DBT macros to JDBT format
+- **Macro Discovery** - List all available macros with source paths and categories
+- **Macro Usage Tracking** - See which macros were used during model execution
 
 ### Database Support
 
@@ -157,6 +159,7 @@ Execute models in your project:
 - `--exclude` - Exclude specific models
 - `--log-sql` - Log generated DDL statements
 - `--visualize-dag` - Generate DAG visualization
+- `--list-macros` - List all macros used during execution
 
 ### Compile Command
 
@@ -189,6 +192,41 @@ Run tests on your models:
 # Run specific tests
 ./gradlew run --args="test --project-dir /path/to/project --select test_name"
 ```
+
+### List Macros Command
+
+List all available macros with their sources and categories:
+
+```bash
+# List all macros
+./gradlew run --args="list-macros --project-dir /path/to/project"
+
+# Filter by category
+./gradlew run --args="list-macros --project-dir /path/to/project --category system"
+./gradlew run --args="list-macros --project-dir /path/to/project --category adapter"
+
+# Output as JSON
+./gradlew run --args="list-macros --project-dir /path/to/project --format json"
+
+# Output as CSV
+./gradlew run --args="list-macros --project-dir /path/to/project --format csv"
+```
+
+**Options**:
+- `--category` - Filter by category: `system`, `default`, `adapter`, `user`, or `all` (default: `all`)
+- `--format` - Output format: `table`, `json`, or `csv` (default: `table`)
+
+**Categories**:
+- `system` - Core JDBT macros (create_table_as, create_view_as, etc.)
+- `default` - DBT default macros
+- `adapter` - Database-specific macros (postgres__, oracle__, etc.)
+- `user` - Project-specific macros from your macros/ directory
+
+**Use Cases**:
+- **Discovery**: See what macros are available
+- **Debugging**: Find macro source files
+- **Documentation**: Generate macro inventory
+- **Analysis**: Understand macro loading priority
 
 ### Migrate Command
 
