@@ -212,10 +212,11 @@ class MigrateCommandTest {
         val command = createCommand()
         val modified = command.migrateMacroFile(macroFile)
 
-        assertTrue(modified, "File should be modified")
+        // statement() blocks are now supported and should be preserved
+        assertTrue(!modified, "File should not be modified (statement blocks preserved)")
         val content = macroFile.readText()
-        assertTrue(!content.contains("statement"), "Should not contain statement blocks")
-        assertTrue(!content.contains("CREATE TABLE"), "Should remove inner content too")
+        assertTrue(content.contains("statement"), "Should preserve statement blocks")
+        assertTrue(content.contains("CREATE TABLE"), "Should preserve inner content too")
     }
 
     @Test
@@ -349,7 +350,8 @@ class MigrateCommandTest {
         assertTrue(!content.contains("adapter.dispatch"), "Should not contain adapter.dispatch")
         assertTrue(!content.contains("sql_header"), "Should remove sql_header")
         assertTrue(!content.contains("run_hooks"), "Should remove run_hooks")
-        assertTrue(!content.contains("statement"), "Should remove statement blocks")
-        assertTrue(!content.contains("CREATE TABLE"), "Should remove SQL inside statement block")
+        // statement() blocks are now supported and should be preserved
+        assertTrue(content.contains("statement"), "Should preserve statement blocks")
+        assertTrue(content.contains("CREATE TABLE"), "Should preserve SQL inside statement block")
     }
 }

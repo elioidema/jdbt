@@ -3,6 +3,6 @@
     CREATE TEMPORARY TABLE {{ relation }} AS {{ sql }}
     {%- else -%}
     DROP TABLE IF EXISTS {{ relation }} CASCADE;
-    CREATE TABLE {{ relation }} AS {{ sql }}
+CREATE TABLE {{ relation }} AS {{ sql }}
     {%- endif -%}
 {%- endmacro -%}

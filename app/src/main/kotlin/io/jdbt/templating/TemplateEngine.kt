@@ -13,7 +13,8 @@ data class ParsedMetadata(
 
 class TemplateEngine(
         private val macros: List<io.jdbt.model.Macro> = emptyList(),
-        private val adapterName: String = "default"
+        private val adapterName: String = "default",
+        private val statementExecutor: StatementExecutor? = null
 ) {
     private val jinjava = Jinjava()
     private val macroDefinitions: String
@@ -28,6 +29,24 @@ class TemplateEngine(
     init {
         // Build macro definitions string
         val definitions = StringBuilder()
+
+        // Prepend statement() macro definition for DBT compatibility
+        // This macro wraps SQL execution using execute_statement() function
+        definitions.append(
+                """
+            {%- macro statement(name, fetch_result, auto_begin, language) -%}
+                {%- set name = name if name is not none else None -%}
+                {%- set fetch_result = fetch_result if fetch_result is not none else False -%}
+                {%- set auto_begin = auto_begin if auto_begin is not none else True -%}
+                {%- set language = language if language is not none else 'sql' -%}
+                {%- set compiled_code = caller() -%}
+                {{- execute_statement(name, compiled_code, fetch_result, auto_begin) -}}
+            {%- endmacro -%}
+            {%- macro load_result(name) -%}
+                {{- get_statement_result(name) -}}
+            {%- endmacro -%}
+        """.trimIndent()
+        )
 
         // Group macros that might need dispatch
         // Map: baseName -> list of (fullname, adapter)
@@ -112,20 +131,55 @@ class TemplateEngine(
                         Array<Any>::class.java
                 )
         )
+
+        // Register statement execution function
+        jinjava.globalContext.registerFunction(
+                ELFunctionDefinition(
+                        "",
+                        "execute_statement",
+                        JdbtFunctions::class.java,
+                        "executeStatement",
+                        String::class.java, // name
+                        String::class.java, // sql
+                        Boolean::class.javaObjectType, // fetchResult
+                        Boolean::class.javaObjectType // autoBegin
+                )
+        )
+
+        // Register load_result function
+        jinjava.globalContext.registerFunction(
+                ELFunctionDefinition(
+                        "",
+                        "get_statement_result",
+                        JdbtFunctions::class.java,
+                        "getStatementResult",
+                        String::class.java // name
+                )
+        )
     }
 
     fun render(template: String, context: Map<String, Any> = emptyMap()): String {
         // Track macros used in this template
         trackMacrosInTemplate(template)
 
-        // Prepend macro definitions to the template
-        val fullTemplate =
-                if (macroDefinitions.isNotEmpty()) {
-                    "$macroDefinitions\n\n$template"
-                } else {
-                    template
-                }
-        return jinjava.render(fullTemplate, context)
+        // Set up the context for ref() and other functions
+        val stringContext = context.mapValues { it.value.toString() }
+        JdbtFunctions.currentContext.set(stringContext)
+        JdbtFunctions.statementExecutor.set(statementExecutor)
+
+        try {
+            // Prepend macro definitions to the template
+            val fullTemplate =
+                    if (macroDefinitions.isNotEmpty()) {
+                        "$macroDefinitions\n\n$template"
+                    } else {
+                        template
+                    }
+            return jinjava.render(fullTemplate, context)
+        } finally {
+            JdbtFunctions.currentContext.remove()
+            JdbtFunctions.statementExecutor.remove()
+        }
     }
 
     /** Track which macros are referenced in a template. */
@@ -162,9 +216,8 @@ class TemplateEngine(
             // Render with empty context. We only care about side effects (capturing).
             jinjava.render(fullTemplate, emptyMap<String, Any>())
         } catch (e: Exception) {
-            println("Metadata extraction failed: ${e.message}")
-            e.printStackTrace()
             // Ignore render errors during extraction (e.g. missing variables)
+            // This is expected when templates reference variables we don't provide
         } finally {
             JdbtFunctions.capturedRefs.remove()
             JdbtFunctions.capturedSources.remove()
@@ -189,6 +242,7 @@ object JdbtFunctions {
     val capturedSources = ThreadLocal<MutableSet<Pair<String, String>>>()
     val capturedConfig = ThreadLocal<MutableMap<String, Any>>()
     val isCapturing = ThreadLocal.withInitial { false }
+    val statementExecutor = ThreadLocal<StatementExecutor?>()
 
     @JvmStatic
     fun ref(modelName: String): String {
@@ -250,5 +304,39 @@ object JdbtFunctions {
         }
 
         return ""
+    }
+
+    /** Execute a SQL statement during template rendering. Called by the statement() macro. */
+    @JvmStatic
+    fun executeStatement(
+            name: String?,
+            sql: String,
+            fetchResult: Boolean?,
+            autoBegin: Boolean?
+    ): String {
+        val executor = statementExecutor.get()
+        if (executor != null) {
+            executor.execute(
+                    name = name,
+                    sql = sql.trim(),
+                    fetchResult = fetchResult ?: false,
+                    autoBegin = autoBegin ?: true
+            )
+        }
+        return ""
+    }
+
+    /** Retrieve result of a previously executed statement. Called by the load_result() macro. */
+    @JvmStatic
+    fun getStatementResult(name: String?): Any {
+        if (name == null) return emptyList<Any>()
+
+        val executor = statementExecutor.get()
+        val result = executor?.getResult(name) ?: return emptyList<Any>()
+
+        // Return list of rows (each row is a Map)
+        // DBT macros typically iterate: {% for row in load_result('name') %}
+        // This matches DBT's agate table behavior in templates
+        return result.data
     }
 }

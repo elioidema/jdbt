@@ -14,8 +14,7 @@
 
 {% macro default__create_view_as(relation, sql) -%}
   
-  {# Add DROP to match table behavior - was in statement() block that was removed #}
-  drop view if exists {{ relation.render() }} cascade;
+
   
   create view {{ relation.render() }}
     {% set contract_config = config.get('contract') %}

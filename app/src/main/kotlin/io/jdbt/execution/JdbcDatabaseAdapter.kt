@@ -14,6 +14,7 @@ class JdbcDatabaseAdapter(
 ) : DatabaseAdapter {
 
     private val connection: Connection by lazy { createConnection() }
+    private var inTransaction = false
 
     private fun createConnection(): Connection {
         val url =
@@ -114,4 +115,29 @@ class JdbcDatabaseAdapter(
     override fun getAdapterName(): String {
         return config.type
     }
+
+    override fun beginTransaction() {
+        if (!inTransaction) {
+            connection.autoCommit = false
+            inTransaction = true
+        }
+    }
+
+    override fun commit() {
+        if (inTransaction) {
+            connection.commit()
+            connection.autoCommit = true
+            inTransaction = false
+        }
+    }
+
+    override fun rollback() {
+        if (inTransaction) {
+            connection.rollback()
+            connection.autoCommit = true
+            inTransaction = false
+        }
+    }
+
+    override fun isInTransaction(): Boolean = inTransaction
 }

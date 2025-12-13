@@ -1,4 +1,3 @@
 {%- macro default__create_view_as(relation, sql) -%}
-    DROP VIEW IF EXISTS {{ relation }};
-    CREATE VIEW {{ relation }} AS {{ sql }}
+    CREATE OR REPLACE VIEW {{ relation }} AS {{ sql }}
 {%- endmacro -%}

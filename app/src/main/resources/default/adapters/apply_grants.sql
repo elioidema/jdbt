@@ -125,7 +125,11 @@
       -- Some databases do not support this. Those adapters will need to override this macro
       -- to run each statement individually.
     #}
-    
+    {% call statement('grants') %}
+        {% for dcl_statement in dcl_statement_list %}
+            {{ dcl_statement }};
+        {% endfor %}
+    {% endcall %}
 {% endmacro %}
 
 

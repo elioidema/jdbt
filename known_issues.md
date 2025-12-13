@@ -2,6 +2,10 @@
 
 This document tracks known issues in the JDBT DBT macro integration and the workarounds applied.
 
+## Point 0:
+- Transaction Scope: Transactions are managed per-statement, not per-model Future enhancement: Model-level transaction control
+- the order of loading the macros is not right. It should be system, default, adapter, user with each step overriding the previous one. Ideally we should get rid of the system macros.
+
 ## Point 1: ~~Direct Adapter-Specific Macro Calls~~ ✅ RESOLVED
 
 **Status:** Fixed in latest version

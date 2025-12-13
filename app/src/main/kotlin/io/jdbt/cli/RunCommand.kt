@@ -82,7 +82,8 @@ class RunCommand : CliktCommand(name = "run", help = "Run the models") {
                         createMockAdapter()
                     }
 
-            val engine = TemplateEngine(result.macros, adapter.getAdapterName())
+            val statementExecutor = io.jdbt.templating.StatementExecutor(adapter)
+            val engine = TemplateEngine(result.macros, adapter.getAdapterName(), statementExecutor)
             val runner = Runner(adapter, engine, logSql)
 
             runner.run(result.allModels, result.selectedModels)
@@ -112,6 +113,8 @@ class RunCommand : CliktCommand(name = "run", help = "Run the models") {
 
     private fun createMockAdapter(): DatabaseAdapter {
         return object : DatabaseAdapter {
+            private var inTx = false
+
             override fun execute(sql: String): Int {
                 echo("Executing SQL: $sql")
                 return 0
@@ -125,6 +128,20 @@ class RunCommand : CliktCommand(name = "run", help = "Run the models") {
             }
             override fun getDefaultSchema(): String? = null
             override fun getAdapterName(): String = "mock"
+
+            override fun beginTransaction() {
+                inTx = true
+                echo("BEGIN TRANSACTION")
+            }
+            override fun commit() {
+                inTx = false
+                echo("COMMIT")
+            }
+            override fun rollback() {
+                inTx = false
+                echo("ROLLBACK")
+            }
+            override fun isInTransaction(): Boolean = inTx
         }
     }
 }

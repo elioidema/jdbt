@@ -86,7 +86,9 @@
 {% endmacro %}
 
 {% macro default__get_columns_in_query(select_sql) %}
-    
+    {% call statement('get_columns_in_query', fetch_result=True, auto_begin=False) -%}
+        {{ get_empty_subquery_sql(select_sql) }}
+    {% endcall %}
     
 {% endmacro %}
 
@@ -103,7 +105,12 @@
   #}
   {%- set tmp_column = column_name + "__dbt_alter" -%}
 
-  
+  {% call statement('alter_column_type') %}
+    alter table {{ relation.render() }} add column {{ adapter.quote(tmp_column) }} {{ new_column_type }};
+    update {{ relation.render() }} set {{ adapter.quote(tmp_column) }} = {{ adapter.quote(column_name) }};
+    alter table {{ relation.render() }} drop column {{ adapter.quote(column_name) }} cascade;
+    alter table {{ relation.render() }} rename column {{ adapter.quote(tmp_column) }} to {{ adapter.quote(column_name) }}
+  {% endcall %}
 
 {% endmacro %}
 

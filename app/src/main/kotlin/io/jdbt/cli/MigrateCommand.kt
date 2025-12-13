@@ -229,9 +229,10 @@ open class MigrateCommand :
      * Preprocess DBT macro content to make it JDBT-compatible. This handles:
      * 1. adapter.dispatch() replacement
      * 2. run_hooks() removal
-     * 3. statement() block removal
-     * 4. config.get() simplification
-     * 5. Additional DBT runtime function removal
+     * 3. config.get() simplification
+     * 4. Additional DBT runtime function removal
+     *
+     * NOTE: statement() blocks are now fully supported and preserved.
      */
     private fun preprocessDbtMacro(content: String, filePath: Path): String {
         var result = content
@@ -242,8 +243,7 @@ open class MigrateCommand :
         // 2. Remove run_hooks() calls
         result = removeRunHooks(result)
 
-        // 3. Remove statement() blocks but keep inner SQL
-        result = removeStatementBlocks(result)
+        // 3. statement() blocks are now supported - no need to remove them
 
         // 4. Simplify config.get() calls
         result = simplifyConfigGet(result)

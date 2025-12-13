@@ -7,4 +7,10 @@ interface DatabaseAdapter {
     fun createSchemaIfNotExists(schema: String)
     fun getDefaultSchema(): String?
     fun getAdapterName(): String
+
+    // Transaction management
+    fun beginTransaction()
+    fun commit()
+    fun rollback()
+    fun isInTransaction(): Boolean
 }

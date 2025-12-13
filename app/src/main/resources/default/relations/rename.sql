@@ -29,5 +29,7 @@
 
 {% macro default__rename_relation(from_relation, to_relation) -%}
   {% set target_name = adapter.quote(to_relation.identifier, 'identifier') %}
-  
+  {% call statement('rename_relation') -%}
+    alter table {{ from_relation.render() }} rename to {{ target_name }}
+  {%- endcall %}
 {% endmacro %}

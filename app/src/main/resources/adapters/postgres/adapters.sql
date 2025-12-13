@@ -1,16 +1,17 @@
 {% macro postgres__create_table_as(temporary, relation, sql) -%}
   {%- set unlogged = config.get('unlogged', default=false) -%}
   
-  {# Add DROP to match system macro behavior - DBT handles this in materialization logic #}
-  drop table if exists {{ relation }} cascade;
+
   
+
   create {% if temporary -%}
     temporary
   {%- elif unlogged -%}
     unlogged
   {%- endif %} table {{ relation }}
   {% set contract_config = config.get('contract') %}
-  {% if contract_config.enforced %}\n    {{ get_assert_columns_equivalent(sql) }}
+  {% if contract_config.enforced %}
+    {{ get_assert_columns_equivalent(sql) }}
   {% endif -%}
   {% if contract_config.enforced and (not temporary) -%}
       {{ get_table_columns_and_constraints() }} ;
@@ -42,14 +43,18 @@
 {%- endmacro %}
 
 {% macro postgres__create_schema(relation) -%}
-  
+  {% if relation.database -%}
+    {{  }}
+  {%- endif -%}
   {%- call statement('create_schema') -%}
     create schema if not exists {{ relation.without_identifier().include(database=False) }}
   {%- endcall -%}
 {% endmacro %}
 
 {% macro postgres__drop_schema(relation) -%}
-  
+  {% if relation.database -%}
+    {{  }}
+  {%- endif -%}
   {%- call statement('drop_schema') -%}
     drop schema if exists {{ relation.without_identifier().include(database=False) }} cascade
   {%- endcall -%}
@@ -72,7 +77,7 @@
       order by ordinal_position
 
   {% endcall %}
-  {% set table = [] %}
+  {% set table = [].table %}
   {{ return(sql_convert_columns_in_relation(table)) }}
 {% endmacro %}
 
@@ -103,28 +108,34 @@
     from pg_matviews
     where schemaname ilike '{{ schema_relation.schema }}'
   {% endcall %}
-  {{ return([]) }}
+  
 {% endmacro %}
 
 {% macro postgres__information_schema_name(database) -%}
-  
+  {% if database_name -%}
+    {{  }}
+  {%- endif -%}
   information_schema
 {%- endmacro %}
 
 {% macro postgres__list_schemas(database) %}
-  
+  {% if database -%}
+    {{  }}
+  {%- endif -%}
   {% call statement('list_schemas', fetch_result=True, auto_begin=False) %}
     select distinct nspname from pg_namespace
   {% endcall %}
-  {{ return([]) }}
+  
 {% endmacro %}
 
 {% macro postgres__check_schema_exists(information_schema, schema) -%}
-  
+  {% if information_schema.database -%}
+    {{  }}
+  {%- endif -%}
   {% call statement('check_schema_exists', fetch_result=True, auto_begin=False) %}
     select count(*) from pg_namespace where nspname = '{{ schema }}'
   {% endcall %}
-  {{ return([]) }}
+  
 {% endmacro %}
 
 {#
