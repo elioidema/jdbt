@@ -141,7 +141,7 @@ class Runner(
                         // System macros expect (target_relation, sql)
                         val contextVars =
                                 mapOf(
-                                        "temporary" to false,
+                                        "is_temporary" to false,
                                         "relation" to relation,
                                         "target_relation" to targetName,
                                         "sql" to finalSqlStatement
@@ -151,17 +151,17 @@ class Runner(
                                 when (materialized) {
                                     "table" ->
                                             templateEngine.render(
-                                                    "{{ postgres__create_table_as(temporary, relation, sql) }}",
+                                                    "{{ create_table_as(is_temporary, relation, sql) }}",
                                                     contextVars
                                             )
                                     "view" ->
                                             templateEngine.render(
-                                                    "{{ default__create_view_as(relation, sql) }}",
+                                                    "{{ create_view_as(relation, sql) }}",
                                                     contextVars
                                             )
                                     else ->
                                             templateEngine.render(
-                                                    "{{ default__create_view_as(relation, sql) }}",
+                                                    "{{ create_view_as(relation, sql) }}",
                                                     contextVars
                                             )
                                 }

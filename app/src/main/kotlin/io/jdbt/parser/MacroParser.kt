@@ -37,14 +37,14 @@ class MacroParser {
     fun loadMacros(macroDirs: List<Path>): List<Macro> {
         val macroMap = mutableMapOf<String, Macro>()
 
-        // 1. Load system macros (lowest priority)
-        loadSystemMacros().forEach { macroMap[it.name] = it }
-
-        // 2. Load DBT default macros
+        // 1. Load DBT default macros (lowest priority)
         loadResourceMacros("default").forEach { macroMap[it.name] = it }
 
-        // 3. Load adapter-specific macros (postgres)
+        // 2. Load adapter-specific macros (postgres)
         loadResourceMacros("adapters/postgres").forEach { macroMap[it.name] = it }
+
+        // 3. Load system macros (override complex DBT macros with simpler implementations)
+        loadSystemMacros().forEach { macroMap[it.name] = it }
 
         // 4. Load user project macros (highest priority - can override everything)
         loadUserProjectMacros(macroDirs).forEach { macroMap[it.name] = it }

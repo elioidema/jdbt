@@ -1,4 +1,8 @@
-{%- macro default__create_table_as(target_relation, sql) -%}
-    DROP TABLE IF EXISTS {{ target_relation }};
-    CREATE TABLE {{ target_relation }} AS {{ sql }}
+{%- macro default__create_table_as(is_temporary, relation, sql) -%}
+    {%- if is_temporary -%}
+    CREATE TEMPORARY TABLE {{ relation }} AS {{ sql }}
+    {%- else -%}
+    DROP TABLE IF EXISTS {{ relation }};
+    CREATE TABLE {{ relation }} AS {{ sql }}
+    {%- endif -%}
 {%- endmacro -%}

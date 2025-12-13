@@ -24,7 +24,7 @@
 
   
 
-  create {% if temporary: -%}temporary{%- endif %} table
+  create {% if temporary -%}temporary{%- endif %} table
     {{ relation.include(database=(not temporary), schema=(not temporary)) }}
   {% set contract_config = config.get('contract') %}
   {% if contract_config.enforced and (not temporary) %}

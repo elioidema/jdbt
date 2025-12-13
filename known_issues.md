@@ -2,30 +2,19 @@
 
 This document tracks known issues in the JDBT DBT macro integration and the workarounds applied.
 
-## 1. Direct Adapter-Specific Macro Calls
+## Point 1: ~~Direct Adapter-Specific Macro Calls~~ ✅ RESOLVED
 
-**Issue**: The `Runner` directly calls `postgres__create_table_as()` and `default__create_view_as()` instead of using the DBT wrapper macros (`create_table_as()`, `create_view_as()`).
+**Status:** Fixed in latest version
 
-**Location**: `app/src/main/kotlin/io/jdbt/execution/Runner.kt` lines 145-162
+**Original Issue:** `Runner` was directly calling adapter-specific macros like `postgres__create_table_as()` and `default__create_view_as()` instead of using the generic DBT wrapper macros (`create_table_as()`, `create_view_as()`).
 
-**Why This Is Wrong**:
-- Bypasses DBT's adapter dispatch mechanism
-- Hard-codes PostgreSQL adapter
-- Won't work with other database adapters (Snowflake, BigQuery, etc.)
-- Violates DBT's abstraction layer
+**Solution:** 
+- Refactored `Runner.kt` to call generic wrapper macros (`create_table_as`, `create_view_as`)
+- `TemplateEngine` now auto-generates dispatch wrappers that delegate to the correct adapter-specific implementation
+- Adjusted `MacroParser` loading priority to ensure simple, Jinjava-compatible macro implementations override complex DBT macros with compatibility issues
+- Loading order: DBT default macros → Adapter macros → System macros → User project macros
 
-**Proper Solution** (not yet implemented):
-The Runner should call the wrapper macros:
-```kotlin
-templateEngine.render(
-    "{{ create_table_as(temporary, relation, sql) }}",
-    contextVars
-)
-```
-
-The wrapper macros should then dispatch to the correct adapter implementation based on the configured adapter type.
-
-**Current Workaround**: Directly calling `postgres__*` macros works for PostgreSQL-only projects but is not portable.
+**Benefit:** Proper DBT adapter dispatch pattern allows for cleaner code and better adapter compatibility.
 
 ---
 
