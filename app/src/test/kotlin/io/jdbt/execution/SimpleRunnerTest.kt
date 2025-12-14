@@ -1,4 +1,4 @@
-package io.jdbt.execution
+﻿package io.jdbt.execution
 
 import io.jdbt.model.DbtModel
 import io.jdbt.parser.MacroParser
@@ -11,7 +11,7 @@ class SimpleRunnerTest {
     fun `simple test to see SQL output`() {
         val adapter = org.mockito.Mockito.mock(DatabaseAdapter::class.java)
         val macroParser = MacroParser()
-        val macros = macroParser.loadSystemMacros()
+        val macros = macroParser.loadMacros(emptyList())
         val engine = TemplateEngine(macros, "postgres")
         val runner = Runner(adapter, engine)
 

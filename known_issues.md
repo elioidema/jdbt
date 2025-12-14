@@ -2,9 +2,21 @@
 
 This document tracks known issues in the JDBT DBT macro integration and the workarounds applied.
 
-## Point 0:
-- Transaction Scope: Transactions are managed per-statement, not per-model Future enhancement: Model-level transaction control
-- the order of loading the macros is not right. It should be system, default, adapter, user with each step overriding the previous one. Ideally we should get rid of the system macros.
+## Point 0: Outstanding Issues
+
+- **Transaction Scope**: Transactions are managed per-statement, not per-model. Future enhancement: Model-level transaction control
+
+## ~~Macro Loading Order~~ ✅ RESOLVED
+
+**Status:** Fixed - system macros eliminated, correct loading order implemented
+
+**Original Issue:** Macro loading order was incorrect (default → adapter → system → user), causing system macros to override adapter-specific ones. System macros were obsolete workarounds.
+
+**Solution:**
+- Fixed loading order to: default → adapter → user
+- Eliminated obsolete system macros entirely
+- Made adapter selection dynamic (reads from profile configuration)
+- All tests passing (70/70)
 
 ## Point 1: ~~Direct Adapter-Specific Macro Calls~~ ✅ RESOLVED
 

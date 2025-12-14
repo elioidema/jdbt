@@ -1,4 +1,4 @@
-package io.jdbt.execution
+﻿package io.jdbt.execution
 
 import io.jdbt.model.DbtModel
 import io.jdbt.parser.MacroParser
@@ -16,7 +16,7 @@ class RunnerTest {
         fun `should run models in order`() {
                 val adapter = mock(DatabaseAdapter::class.java)
                 val macroParser = MacroParser()
-                val macros = macroParser.loadSystemMacros()
+                val macros = macroParser.loadMacros(emptyList())
                 val engine =
                         TemplateEngine(
                                 macros,
@@ -65,7 +65,7 @@ class RunnerTest {
         fun `should support enabled, alias and schema configs`() {
                 val adapter = mock(DatabaseAdapter::class.java)
                 val macroParser = MacroParser()
-                val macros = macroParser.loadSystemMacros()
+                val macros = macroParser.loadMacros(emptyList())
                 val engine = TemplateEngine(macros, "postgres")
                 val runner = Runner(adapter, engine)
 
@@ -132,7 +132,7 @@ class RunnerTest {
         fun `should support ephemeral models as CTEs`() {
                 val adapter = mock(DatabaseAdapter::class.java)
                 val macroParser = MacroParser()
-                val macros = macroParser.loadSystemMacros()
+                val macros = macroParser.loadMacros(emptyList())
                 val engine = TemplateEngine(macros, "postgres")
                 val runner = Runner(adapter, engine)
 
@@ -173,7 +173,7 @@ class RunnerTest {
                 // Manual assertions
                 if (!sql.contains("WITH ephemeral_model AS") ||
                                 !sql.contains("select 100") ||
-                                !sql.contains("CREATE OR REPLACE VIEW downstream_model AS") ||
+                                !sql.contains("create view downstream_model") ||
                                 !sql.contains("select * from ephemeral_model")
                 ) {
                         throw AssertionError("SQL mismatch. Got: $sql")
@@ -188,7 +188,7 @@ class RunnerTest {
         fun `should support recursive ephemeral models`() {
                 val adapter = mock(DatabaseAdapter::class.java)
                 val macroParser = MacroParser()
-                val macros = macroParser.loadSystemMacros()
+                val macros = macroParser.loadMacros(emptyList())
                 val engine = TemplateEngine(macros, "postgres")
                 val runner = Runner(adapter, engine)
 
@@ -237,7 +237,7 @@ class RunnerTest {
                 // Check for CTE definitions
                 val aIndex = sql.indexOf("model_a AS")
                 val bIndex = sql.indexOf("model_b AS")
-                val createIndex = sql.indexOf("CREATE OR REPLACE VIEW model_c")
+                val createIndex = sql.indexOf("create view model_c")
 
                 if (aIndex == -1 || bIndex == -1 || createIndex == -1) {
                         throw AssertionError("Missing CTEs or Create statement. SQL: $sql")

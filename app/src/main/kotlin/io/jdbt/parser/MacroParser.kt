@@ -26,7 +26,7 @@ class MacroParser {
      * Load all macros from the specified directories with priority-based override.
      *
      * Loading priority (later overrides earlier):
-     * 1. System macros (macros/)
+     * 1. System macros (macros/) - deprecated, lowest priority
      * 2. DBT default macros (default/)
      * 3. Adapter-specific macros (adapters/postgres/)
      * 4. User project macros (from macroDirs)
@@ -34,19 +34,16 @@ class MacroParser {
      * @param macroDirs List of directories to search for macro files
      * @return Map of macro name to Macro object (later macros override earlier ones)
      */
-    fun loadMacros(macroDirs: List<Path>): List<Macro> {
+    fun loadMacros(macroDirs: List<Path>, adapterName: String = "postgres"): List<Macro> {
         val macroMap = mutableMapOf<String, Macro>()
 
-        // 1. Load DBT default macros (lowest priority)
+        // 1. Load DBT default macros
         loadResourceMacros("default").forEach { macroMap[it.name] = it }
 
-        // 2. Load adapter-specific macros (postgres)
-        loadResourceMacros("adapters/postgres").forEach { macroMap[it.name] = it }
+        // 2. Load adapter-specific macros
+        loadResourceMacros("adapters/$adapterName").forEach { macroMap[it.name] = it }
 
-        // 3. Load system macros (override complex DBT macros with simpler implementations)
-        loadSystemMacros().forEach { macroMap[it.name] = it }
-
-        // 4. Load user project macros (highest priority - can override everything)
+        // 3. Load user project macros (highest priority - can override everything)
         loadUserProjectMacros(macroDirs).forEach { macroMap[it.name] = it }
 
         return macroMap.values.toList()
@@ -58,61 +55,28 @@ class MacroParser {
      * @param macroDirs List of directories to search for macro files
      * @return List of MacroMetadata objects with category and source information
      */
-    fun loadMacrosWithMetadata(macroDirs: List<Path>): List<MacroMetadata> {
+    fun loadMacrosWithMetadata(
+            macroDirs: List<Path>,
+            adapterName: String = "postgres"
+    ): List<MacroMetadata> {
         val metadata = mutableListOf<MacroMetadata>()
 
-        // 1. Load system macros
-        loadSystemMacros().forEach { metadata.add(MacroMetadata(it, "system", it.path.toString())) }
-
-        // 2. Load DBT default macros
+        // 1. Load DBT default macros
         loadResourceMacros("default").forEach {
             metadata.add(MacroMetadata(it, "default", it.path.toString()))
         }
 
-        // 3. Load adapter-specific macros
-        loadResourceMacros("adapters/postgres").forEach {
+        // 2. Load adapter-specific macros
+        loadResourceMacros("adapters/$adapterName").forEach {
             metadata.add(MacroMetadata(it, "adapter", it.path.toString()))
         }
 
-        // 4. Load user project macros
+        // 3. Load user project macros
         loadUserProjectMacros(macroDirs).forEach {
             metadata.add(MacroMetadata(it, "user", it.path.toString()))
         }
 
         return metadata
-    }
-
-    /**
-     * Parse a single macro file and extract all macro definitions.
-     *
-     * A file can contain multiple macros. Each macro is defined as: {% macro name(arg1,
-     * arg2='default') %} body {% endmacro %}
-     *
-     * @param file Path to the macro file
-     * @return List of Macro objects found in the file
-     */
-    fun loadSystemMacros(): List<Macro> {
-        val macros = mutableListOf<Macro>()
-        val resourcePath = "macros"
-
-        val systemMacroFiles =
-                listOf(
-                        "default__create_table_as.sql",
-                        "default__create_view_as.sql",
-                        "postgres__create_table_as.sql",
-                        "default__create_schema.sql"
-                )
-
-        for (fileName in systemMacroFiles) {
-            val stream = javaClass.classLoader.getResourceAsStream("$resourcePath/$fileName")
-            if (stream != null) {
-                val content = stream.bufferedReader().use { it.readText() }
-                macros.addAll(parseMacroContent(content, Path.of("system", fileName)))
-            } else {
-                println("Warning: System macro $fileName not found")
-            }
-        }
-        return macros
     }
 
     /**

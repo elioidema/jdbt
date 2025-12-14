@@ -1,4 +1,4 @@
-package io.jdbt.templating
+﻿package io.jdbt.templating
 
 import io.jdbt.model.Relation
 import io.jdbt.parser.MacroParser
@@ -8,7 +8,7 @@ class MacroDebugTest {
     @Test
     fun `debug macros output`() {
         val macroParser = MacroParser()
-        val macros = macroParser.loadSystemMacros()
+        val macros = macroParser.loadMacros(emptyList())
         val engine = TemplateEngine(macros, "postgres")
 
         val relation = Relation.fromString("model_a")

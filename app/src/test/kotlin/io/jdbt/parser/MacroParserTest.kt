@@ -109,7 +109,7 @@ class MacroParserTest {
         val parser = MacroParser()
         val macros = parser.loadMacros(listOf(tempDir))
 
-        // Should contain 2 user macros + system macros
+        // Should contain 2 user macros + default/adapter macros from resources
         assertTrue(macros.size >= 2)
         assertTrue(macros.any { it.name == "macro1" })
         assertTrue(macros.any { it.name == "macro2" })
@@ -123,20 +123,11 @@ class MacroParserTest {
         val parser = MacroParser()
         val macros = parser.loadMacros(listOf(Path.of("/non/existent/path")))
 
-        // Since system macros are always loaded, we expect them to be present
-        assertTrue(macros.isNotEmpty(), "Should load system macros even if external dir is invalid")
+        // Should still load default and adapter macros from resources
+        assertTrue(
+                macros.isNotEmpty(),
+                "Should load default/adapter macros even if external dir is invalid"
+        )
         assertTrue(macros.any { it.name == "default__create_table_as" })
-    }
-
-    @Test
-    fun testLoadSystemMacros() {
-        val parser = MacroParser()
-        val macros = parser.loadSystemMacros()
-
-        assertTrue(macros.isNotEmpty())
-        assertTrue(macros.any { it.name == "default__create_table_as" })
-        assertTrue(macros.any { it.name == "default__create_view_as" })
-        assertTrue(macros.any { it.name == "postgres__create_table_as" })
-        assertTrue(macros.any { it.name == "default__create_schema" })
     }
 }
