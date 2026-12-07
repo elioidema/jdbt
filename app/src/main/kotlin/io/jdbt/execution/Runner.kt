@@ -1,218 +1,304 @@
 package io.jdbt.execution
 
 import io.jdbt.model.DbtModel
+import io.jdbt.model.ModelRunResult
+import io.jdbt.model.ModelStatus
+import io.jdbt.model.RunSummary
+import io.jdbt.templating.RenderContext
 import io.jdbt.templating.TemplateEngine
 import java.time.LocalDate
 import org.slf4j.LoggerFactory
 
+/**
+ * Executes a DAG of SQL models against a [DatabaseAdapter] using native Kotlin [SqlDialect] DDL.
+ *
+ * Supports `table`, `view`, `ephemeral`, and `incremental` (`append`, `delete+insert`, `merge`)
+ * materializations, pre/post hooks, schema creation, transactional execution, and downstream
+ * skip-on-failure semantics.
+ */
 class Runner(
-        private val adapter: DatabaseAdapter,
-        private val templateEngine: TemplateEngine,
-        private val logSql: Boolean = false
+    private val adapter: DatabaseAdapter,
+    private val templateEngine: TemplateEngine,
+    private val defaultSchema: String? = adapter.getDefaultSchema(),
+    private val logSql: Boolean = false,
+    private val addComments: Boolean = true,
+    private val projectName: String = "jdbt",
+    private val targetName: String = "default"
 ) {
     private val logger = LoggerFactory.getLogger(Runner::class.java)
 
-    fun run(models: List<DbtModel>, selectedModels: List<DbtModel>? = null) {
-        // ... (rest of method, no change needed until logging)
+    fun run(
+        models: List<DbtModel>,
+        selectedModels: List<DbtModel>? = null,
+        fullRefresh: Boolean = false,
+        failFast: Boolean = false,
+        variables: Map<String, Any?> = emptyMap(),
+        targetInfo: Map<String, Any?> = defaultTargetInfo()
+    ): RunSummary {
+        val runStart = System.currentTimeMillis()
+        val activeModels = models.filter { it.enabled }
+        val modelsToRun = (selectedModels ?: activeModels).filter { it.enabled }
 
-        // Filter disabled models
-        val activeModels = models.filter { it.config["enabled"] != false }
-
-        // Determine which models to actually execute
-        val modelsToRun =
-                if (selectedModels != null) {
-                    selectedModels.filter { it.config["enabled"] != false }
-                } else {
-                    activeModels
-                }
-
-        val dagBuilder = DagBuilder()
-        val sortedModels = dagBuilder.buildDag(modelsToRun)
-
-        // Build context for rendering (map model name to target table name)
-        fun resolveTargetName(model: DbtModel): String {
-            val alias = model.config["alias"] as? String ?: model.name
-            val customSchema = model.config["schema"] as? String
-
-            if (customSchema != null) {
-                val defaultSchema = adapter.getDefaultSchema()
-                val finalSchema =
-                        if (defaultSchema != null) "${defaultSchema}_${customSchema}"
-                        else customSchema
-                return "$finalSchema.$alias"
-            }
-            return alias
-        }
-
-        val context = activeModels.associate { it.name to resolveTargetName(it) }.toMutableMap()
+        val sortedModels = DagBuilder().buildDag(modelsToRun)
         val modelMap = activeModels.associateBy { it.name }
-        val ephemeralSql = mutableMapOf<String, String>()
+        val refMap = SqlAssembler.buildRefMap(activeModels, defaultSchema)
 
-        fun getRecursiveEphemeralRefs(
-                model: DbtModel,
-                visited: MutableSet<String> = mutableSetOf()
-        ): List<DbtModel> {
-            val refs = mutableListOf<DbtModel>()
-            model.refs.forEach { refName ->
-                if (refName !in visited) {
-                    visited.add(refName)
-                    val refModel = modelMap[refName]
-                    if (refModel != null && refModel.config["materialized"] == "ephemeral") {
-                        refs.addAll(getRecursiveEphemeralRefs(refModel, visited))
-                        refs.add(refModel)
+        val results = mutableListOf<ModelRunResult>()
+        val failedModels = mutableSetOf<String>()
+        val createdSchemas = mutableSetOf<String>()
+
+        for (model in sortedModels) {
+            val relation = SqlAssembler.resolveRelation(model, defaultSchema)
+            val relationName = relation.render()
+
+            // Skip ephemeral models (they are inlined as CTEs by downstream models)
+            if (model.materialized == "ephemeral") {
+                logger.info("Skipping direct execution of ephemeral model: {}", model.name)
+                results.add(
+                    ModelRunResult(
+                        modelName = model.name,
+                        relation = relationName,
+                        materialized = "ephemeral",
+                        status = ModelStatus.SKIPPED,
+                        message = "Ephemeral model (inlined as CTE)"
+                    )
+                )
+                continue
+            }
+
+            // Skip if any upstream dependency failed in this run
+            val failedUpstream = findFailedUpstream(model, modelMap, failedModels)
+            if (failedUpstream != null) {
+                logger.warn(
+                    "Skipping model '{}' because upstream model '{}' failed",
+                    model.name,
+                    failedUpstream
+                )
+                failedModels.add(model.name)
+                results.add(
+                    ModelRunResult(
+                        modelName = model.name,
+                        relation = relationName,
+                        materialized = model.materialized,
+                        status = ModelStatus.SKIPPED,
+                        message = "Skipped due to failed upstream model '$failedUpstream'"
+                    )
+                )
+                continue
+            }
+
+            val modelStart = System.currentTimeMillis()
+            val executedStatements = mutableListOf<String>()
+
+            try {
+                // Ensure target schema exists once per schema
+                val schema = relation.schema
+                if (!schema.isNullOrBlank() && createdSchemas.add(schema)) {
+                    adapter.dialect.createSchemaSql(schema)?.let { schemaSql ->
+                        executeAndRecord(schemaSql, executedStatements)
                     }
                 }
+
+                val existingType = adapter.getRelationType(relation)
+                val isIncrementalRun = model.materialized == "incremental" &&
+                    !fullRefresh &&
+                    existingType == "TABLE"
+
+                val selectSql = SqlAssembler.assembleSelectSql(
+                    model = model,
+                    modelMap = modelMap,
+                    refMap = refMap,
+                    templateEngine = templateEngine,
+                    defaultSchema = defaultSchema,
+                    variables = variables,
+                    targetInfo = targetInfo,
+                    isIncremental = isIncrementalRun
+                )
+
+                val preDropStatements = mutableListOf<String>()
+                if ((model.materialized == "table" || model.materialized == "incremental") && existingType == "VIEW") {
+                    preDropStatements.add(adapter.dialect.dropRelationSql(relation, isView = true))
+                } else if (model.materialized == "view" && existingType == "TABLE") {
+                    preDropStatements.add(adapter.dialect.dropRelationSql(relation, isView = false))
+                }
+
+                val ddlStatements = preDropStatements + when (model.materialized) {
+                    "table" -> adapter.dialect.materializeTableSql(relation, selectSql)
+                    "view" -> adapter.dialect.materializeViewSql(relation, selectSql)
+                    "incremental" -> {
+                        if (isIncrementalRun) {
+                            val columns = adapter.getRelationColumns(relation)
+                            adapter.dialect.materializeIncrementalSql(
+                                relation = relation,
+                                selectSql = selectSql,
+                                strategy = model.incrementalStrategy,
+                                uniqueKey = model.uniqueKey,
+                                columns = columns
+                            )
+                        } else {
+                            adapter.dialect.materializeTableSql(relation, selectSql)
+                        }
+                    }
+                    else -> throw IllegalArgumentException(
+                        "Unsupported materialization '${model.materialized}' for model '${model.name}'. " +
+                            "Supported: table, view, ephemeral, incremental"
+                    )
+                }
+
+                val hookContext = RenderContext(
+                    refMap = refMap,
+                    variables = variables,
+                    thisRelation = relation,
+                    isIncremental = isIncrementalRun,
+                    target = targetInfo
+                )
+
+                val useTx = adapter.dialect.supportsTransactionalDdl
+                if (useTx) adapter.beginTransaction()
+                try {
+                    for (hook in model.preHooks) {
+                        val renderedHook = templateEngine.render(hook, hookContext)
+                        if (renderedHook.isNotBlank()) {
+                            executeAndRecord(renderedHook, executedStatements)
+                        }
+                    }
+
+                    for (stmt in ddlStatements) {
+                        executeAndRecord(stmt, executedStatements)
+                    }
+
+                    for (hook in model.postHooks) {
+                        val renderedHook = templateEngine.render(hook, hookContext)
+                        if (renderedHook.isNotBlank()) {
+                            executeAndRecord(renderedHook, executedStatements)
+                        }
+                    }
+
+                    if (useTx) adapter.commit()
+                } catch (e: Exception) {
+                    if (useTx && adapter.isInTransaction()) {
+                        adapter.rollback()
+                    }
+                    throw e
+                }
+
+                val rowCount = if (model.materialized == "table" || model.materialized == "incremental") {
+                    countRows(relation)
+                } else {
+                    null
+                }
+
+                if (addComments && (model.materialized == "table" || model.materialized == "view" || model.materialized == "incremental")) {
+                    val isView = model.materialized == "view"
+                    val comment = "JDBT - Updated on ${LocalDate.now()}"
+                    adapter.dialect.addCommentSql(relation, isView, comment)?.let { commentSql ->
+                        try {
+                            adapter.execute(commentSql)
+                        } catch (e: Exception) {
+                            logger.debug("Skipping comment on {}: {}", relationName, e.message)
+                        }
+                    }
+                }
+
+                val durationMs = System.currentTimeMillis() - modelStart
+                val modeLabel = if (isIncrementalRun) "incremental (${model.incrementalStrategy})" else model.materialized
+                val rowsSuffix = if (rowCount != null) " [$rowCount rows]" else ""
+                logger.info(
+                    "OK {} {} -> {}{} ({} ms)",
+                    modeLabel,
+                    model.name,
+                    relationName,
+                    rowsSuffix,
+                    durationMs
+                )
+
+                results.add(
+                    ModelRunResult(
+                        modelName = model.name,
+                        relation = relationName,
+                        materialized = model.materialized,
+                        status = ModelStatus.SUCCESS,
+                        rowCount = rowCount,
+                        durationMs = durationMs,
+                        executedSql = executedStatements,
+                        message = "Created $modeLabel"
+                    )
+                )
+            } catch (e: Exception) {
+                val durationMs = System.currentTimeMillis() - modelStart
+                logger.error("ERROR running model '{}' ({} ms): {}", model.name, durationMs, e.message)
+                failedModels.add(model.name)
+                results.add(
+                    ModelRunResult(
+                        modelName = model.name,
+                        relation = relationName,
+                        materialized = model.materialized,
+                        status = ModelStatus.ERROR,
+                        durationMs = durationMs,
+                        executedSql = executedStatements,
+                        message = e.message,
+                        error = e
+                    )
+                )
+                if (failFast) break
             }
-            return refs
         }
 
-        sortedModels.forEach { model ->
-            logger.info("Running model: ${model.name}")
-            val renderedSql = templateEngine.render(model.rawSql, context)
-            val targetName = resolveTargetName(model)
+        return RunSummary(
+            projectName = projectName,
+            targetName = targetName,
+            dialectName = adapter.dialect.name,
+            results = results,
+            totalDurationMs = System.currentTimeMillis() - runStart
+        )
+    }
 
-            // Handle materialization (simplified)
-            // In real DBT, this is done via macros. Here we do hardcoded wrapping.
-            val materialized = model.config["materialized"] as? String ?: "view"
+    private fun executeAndRecord(sql: String, recorded: MutableList<String>) {
+        if (logSql) {
+            logger.info("Executing SQL:\n{}", sql)
+        }
+        recorded.add(sql)
+        adapter.execute(sql)
+    }
 
-            if (materialized == "ephemeral") {
-                // For ephemeral models, we don't execute anything.
-                // We map the name to the target name so refs use the CTE name.
-                context[model.name] = targetName
-                // Store rendered SQL but don't execute
-                ephemeralSql[model.name] = renderedSql
-            } else {
-                // Collect ephemeral dependencies
-                val ephemeralDeps = getRecursiveEphemeralRefs(model)
-                // Distinct and Sort by execution order (to respect dependencies between ephemerals)
-                val sortedEphemeralDeps =
-                        ephemeralDeps.distinct().sortedBy { sortedModels.indexOf(it) }
-
-                val finalSqlStatement =
-                        if (sortedEphemeralDeps.isNotEmpty()) {
-                            val ctes =
-                                    sortedEphemeralDeps
-                                            .map { dep ->
-                                                val sql = ephemeralSql[dep.name] ?: ""
-                                                val depTargetName = resolveTargetName(dep)
-                                                "$depTargetName AS (\n$sql\n)"
-                                            }
-                                            .joinToString(",\n")
-
-                            // Simple check for existing WITH clause (case insensitive)
-                            // This is a naive implementation; a proper SQL parser would be better.
-                            if (renderedSql.trimStart().startsWith("WITH", ignoreCase = true)) {
-                                "WITH $ctes,\n" + renderedSql.substringAfter("WITH").trimStart()
-                            } else {
-                                "WITH $ctes\n$renderedSql"
-                            }
-                        } else {
-                            renderedSql
-                        }
-
-                if (finalSqlStatement.isNotEmpty()) {
-                    // Ensure schema exists if specified
-                    val customSchema = model.config["schema"] as? String
-                    if (customSchema != null) {
-                        val defaultSchema = adapter.getDefaultSchema()
-                        val finalSchema =
-                                if (defaultSchema != null) "${defaultSchema}_${customSchema}"
-                                else customSchema
-                        try {
-                            // Use macro for schema creation
-                            val schemaSql =
-                                    templateEngine.render(
-                                            "{{ create_schema(schema_name) }}",
-                                            mapOf("schema_name" to finalSchema)
-                                    )
-                            adapter.execute(schemaSql)
-                        } catch (e: Exception) {
-                            logger.warn("Failed to create schema $finalSchema: ${e.message}")
-                        }
-                    }
-
-                    val start = System.currentTimeMillis()
-                    var rows = 0
-                    try {
-                        // Create Relation object for DBT macros
-                        val relation = io.jdbt.model.Relation.fromString(targetName)
-
-                        // DBT macros expect (temporary, relation, sql)
-                        // System macros expect (target_relation, sql)
-                        val contextVars =
-                                mapOf(
-                                        "is_temporary" to false,
-                                        "relation" to relation,
-                                        "target_relation" to targetName,
-                                        "sql" to finalSqlStatement
-                                )
-
-                        val finalSql =
-                                when (materialized) {
-                                    "table" ->
-                                            templateEngine.render(
-                                                    "{{ create_table_as(is_temporary, relation, sql) }}",
-                                                    contextVars
-                                            )
-                                    "view" ->
-                                            templateEngine.render(
-                                                    "{{ create_view_as(relation, sql) }}",
-                                                    contextVars
-                                            )
-                                    else ->
-                                            templateEngine.render(
-                                                    "{{ create_view_as(relation, sql) }}",
-                                                    contextVars
-                                            )
-                                }
-
-                        if (logSql) {
-                            logger.info("Executing DDL: $finalSql")
-                        }
-                        adapter.execute(finalSql)
-
-                        // Explicitly count rows for tables
-                        if (materialized == "table") {
-                            val countResult =
-                                    adapter.executeQuery("SELECT COUNT(*) FROM $targetName")
-                            if (countResult.isNotEmpty()) {
-                                // Extract first value from first row, regardless of column name
-                                val countVal = countResult[0].values.firstOrNull()
-                                rows =
-                                        when (countVal) {
-                                            is Number -> countVal.toInt()
-                                            else -> 0
-                                        }
-                            }
-                        }
-                    } catch (e: Exception) {
-                        logger.error("Error running model ${model.name}", e)
-                        throw e
-                    }
-                    val end = System.currentTimeMillis()
-                    val duration = (end - start) / 1000.0
-
-                    val status = "OK"
-                    val createdMsg = "created $materialized"
-
-                    val rowsMsg = if (materialized == "table") " with $rows rows" else ""
-
-                    logger.info("$status $createdMsg ${targetName}${rowsMsg} in ${duration}s")
-
-                    // Add comment
-                    if (materialized == "table" || materialized == "view") {
-                        val objectType = if (materialized == "table") "TABLE" else "VIEW"
-                        val comment = "JDBT - Created on ${java.time.LocalDate.now()}"
-                        try {
-                            adapter.addComment(objectType, targetName, comment)
-                        } catch (e: Exception) {
-                            logger.warn(
-                                    "Failed to add comment to $objectType $targetName: ${e.message}"
-                            )
-                        }
-                    }
-                }
-            }
+    private fun countRows(relation: io.jdbt.model.Relation): Long? {
+        return try {
+            val qualified = adapter.dialect.qualify(relation)
+            val rows = adapter.executeQuery("SELECT COUNT(*) AS cnt FROM $qualified")
+            val firstVal = rows.firstOrNull()?.values?.firstOrNull()
+            (firstVal as? Number)?.toLong()
+        } catch (e: Exception) {
+            logger.debug("Could not count rows for {}: {}", relation.render(), e.message)
+            null
         }
     }
+
+    private fun findFailedUpstream(
+        model: DbtModel,
+        modelMap: Map<String, DbtModel>,
+        failedModels: Set<String>
+    ): String? {
+        val visited = mutableSetOf<String>()
+        fun search(current: DbtModel): String? {
+            for (ref in current.refs) {
+                if (ref in failedModels) return ref
+                if (visited.add(ref)) {
+                    val parent = modelMap[ref]
+                    if (parent != null) {
+                        val found = search(parent)
+                        if (found != null) return found
+                    }
+                }
+            }
+            return null
+        }
+        return search(model)
+    }
+
+    private fun defaultTargetInfo(): Map<String, Any?> = mapOf(
+        "name" to targetName,
+        "type" to adapter.dialect.name,
+        "schema" to (defaultSchema ?: ""),
+        "database" to (adapter.getDatabaseName() ?: "")
+    )
 }

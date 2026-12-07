@@ -1,2 +1,4 @@
-logs
-target
+target/
+logs/
+*.duckdb
+*.duckdb.wal

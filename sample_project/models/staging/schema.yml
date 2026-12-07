@@ -1,0 +1,46 @@
+version: 2
+
+models:
+  - name: personeel
+    description: "Dutch sports legends acting as staff members"
+    columns:
+      - name: personeelsnummer
+        tests:
+          - not_null
+          - unique
+      - name: achternaam
+        tests:
+          - not_null
+
+  - name: factuur
+    description: "Sample invoices"
+    columns:
+      - name: factuurnummer
+        tests:
+          - not_null
+          - unique
+      - name: status
+        tests:
+          - accepted_values:
+              values: ['betaald', 'open', 'geannuleerd']
+      - name: personeelsnummer_goedkeurder
+        tests:
+          - relationships:
+              to: ref('personeel')
+              field: personeelsnummer
+
+  - name: factuur_totaal_per_personeel
+    description: "Total invoice amount (excl. and incl. VAT) per approver"
+    columns:
+      - name: personeelsnaam
+        tests:
+          - not_null
+          - unique
+
+  - name: factuur_ledger
+    description: "Incremental invoice ledger updated via delete+insert"
+    columns:
+      - name: factuurnummer
+        tests:
+          - not_null
+          - unique

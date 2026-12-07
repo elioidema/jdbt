@@ -1,111 +1,83 @@
 package io.jdbt.cli
 
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.databind.SerializationFeature
 import com.github.ajalt.clikt.core.CliktCommand
+import com.github.ajalt.clikt.core.Context
 import com.github.ajalt.clikt.parameters.options.default
 import com.github.ajalt.clikt.parameters.options.option
 import com.github.ajalt.clikt.parameters.types.choice
 import com.github.ajalt.clikt.parameters.types.path
+import io.jdbt.model.Macro
 import io.jdbt.parser.MacroParser
 import io.jdbt.parser.ProjectParser
-import java.nio.file.Paths
+import java.nio.file.Path
 
-/** Command to list all loaded macros with their sources and categories. */
-class ListMacrosCommand :
-        CliktCommand(name = "list-macros", help = "List all loaded macros with their sources") {
+class ListMacrosCommand : CliktCommand(name = "list-macros") {
+    override fun help(context: Context): String = "List all user-defined SQL macros in the project"
 
-    private val projectDir by
-            option("--project-dir", help = "Path to the DBT project directory")
-                    .path(mustExist = true, canBeFile = false)
-                    .default(Paths.get("."))
+    val projectDir by option("--project-dir", help = "Path to the project directory")
+        .path(mustExist = true, canBeFile = false, canBeDir = true)
+        .default(Path.of("."))
 
-    private val category by
-            option("--category", "-c", help = "Filter by category")
-                    .choice("system", "default", "adapter", "user", "all")
-                    .default("all")
-
-    private val format by
-            option("--format", "-f", help = "Output format")
-                    .choice("table", "json", "csv")
-                    .default("table")
+    val format by option("--format", "-f", help = "Output format")
+        .choice("table", "json", "csv")
+        .default("table")
 
     override fun run() {
-        val projectParser = ProjectParser()
-        val config = projectParser.parseProjectConfig(projectDir)
+        val config = ProjectParser().parseProjectConfig(projectDir)
         val macroDirs = config.macroPaths.map { projectDir.resolve(it) }
-        val macroParser = MacroParser()
-        val macros = macroParser.loadMacrosWithMetadata(macroDirs)
-
-        val filtered =
-                when (category) {
-                    "all" -> macros
-                    else -> macros.filter { it.category == category }
-                }
+        val macros = MacroParser().loadMacros(macroDirs)
 
         when (format) {
-            "table" -> printTable(filtered)
-            "json" -> printJson(filtered)
-            "csv" -> printCsv(filtered)
+            "table" -> printTable(macros)
+            "json" -> printJson(macros)
+            "csv" -> printCsv(macros)
         }
     }
 
-    private fun printTable(macros: List<MacroParser.MacroMetadata>) {
+    private fun printTable(macros: List<Macro>) {
         if (macros.isEmpty()) {
-            println("No macros found.")
+            echo("No user macros found.")
             return
         }
 
-        // Calculate column widths
-        val categoryWidth = maxOf(8, macros.maxOf { it.category.length })
-        val nameWidth = maxOf(20, macros.maxOf { it.macro.name.length })
-        val pathWidth = maxOf(30, macros.maxOf { it.sourcePath.length })
-        val argsWidth = maxOf(10, macros.maxOf { it.macro.arguments.joinToString(", ").length })
+        val nameWidth = maxOf(12, macros.maxOf { it.name.length })
+        val sigWidth = maxOf(12, macros.maxOf { it.rawSignature.length })
+        val pathWidth = maxOf(12, macros.maxOf { relativePath(it.path).length })
 
-        // Print header
-        println(
-                "%-${categoryWidth}s  %-${nameWidth}s  %-${pathWidth}s  %-${argsWidth}s".format(
-                        "Category",
-                        "Name",
-                        "Source Path",
-                        "Arguments"
-                )
-        )
-        println("-".repeat(categoryWidth + nameWidth + pathWidth + argsWidth + 6))
-
-        // Print rows
-        macros.forEach { meta ->
-            println(
-                    "%-${categoryWidth}s  %-${nameWidth}s  %-${pathWidth}s  %-${argsWidth}s".format(
-                            meta.category,
-                            meta.macro.name,
-                            meta.sourcePath,
-                            meta.macro.arguments.joinToString(", ")
-                    )
-            )
+        echo("%-${nameWidth}s  %-${sigWidth}s  %-${pathWidth}s".format("Name", "Signature", "Source"))
+        echo("-".repeat(nameWidth + sigWidth + pathWidth + 4))
+        macros.forEach { macro ->
+            echo("%-${nameWidth}s  %-${sigWidth}s  %-${pathWidth}s".format(macro.name, macro.rawSignature, relativePath(macro.path)))
         }
-
-        println("\nTotal: ${macros.size} macros")
+        echo("\nTotal: ${macros.size} macro(s)")
     }
 
-    private fun printJson(macros: List<MacroParser.MacroMetadata>) {
-        println("[")
-        macros.forEachIndexed { index, meta ->
-            println("  {")
-            println("    \"name\": \"${meta.macro.name}\",")
-            println("    \"category\": \"${meta.category}\",")
-            println("    \"sourcePath\": \"${meta.sourcePath}\",")
-            println("    \"arguments\": [${meta.macro.arguments.joinToString(", ") { "\"$it\"" }}]")
-            print("  }")
-            if (index < macros.size - 1) println(",") else println()
-        }
-        println("]")
-    }
-
-    private fun printCsv(macros: List<MacroParser.MacroMetadata>) {
-        println("Category,Name,Source Path,Arguments")
-        macros.forEach { meta ->
-            println(
-                    "${meta.category},${meta.macro.name},${meta.sourcePath},\"${meta.macro.arguments.joinToString(", ")}\""
+    private fun printJson(macros: List<Macro>) {
+        val mapper = ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT)
+        val payload = macros.map { macro ->
+            mapOf(
+                "name" to macro.name,
+                "signature" to macro.rawSignature,
+                "arguments" to macro.arguments,
+                "source" to relativePath(macro.path)
             )
         }
+        echo(mapper.writeValueAsString(payload))
+    }
+
+    private fun printCsv(macros: List<Macro>) {
+        echo("Name,Signature,Source")
+        macros.forEach { macro ->
+            val escapedSig = macro.rawSignature.replace("\"", "\"\"")
+            echo("${macro.name},\"$escapedSig\",\"${relativePath(macro.path)}\"")
+        }
+    }
+
+    private fun relativePath(path: Path): String = try {
+        projectDir.toAbsolutePath().relativize(path.toAbsolutePath()).toString().replace("\\", "/")
+    } catch (_: IllegalArgumentException) {
+        path.toString()
     }
 }

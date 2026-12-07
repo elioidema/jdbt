@@ -6,213 +6,115 @@ import java.nio.file.Path
 import kotlin.io.path.extension
 import kotlin.io.path.readText
 import kotlin.streams.asSequence
+import org.slf4j.LoggerFactory
 
 /**
- * Parser for DBT-style macros.
+ * Parses user-defined Jinja2 macros from configured macro directories.
  *
- * Loads macro files from configured macro directories and extracts macro definitions using Jinja2
- * {% macro %} syntax.
+ * Preserves the full macro parameter signature (including default values such as `precision=2`),
+ * allowing Jinjava to evaluate default arguments natively without any migration step.
  */
 class MacroParser {
+    private val logger = LoggerFactory.getLogger(MacroParser::class.java)
 
-    /** Metadata about a loaded macro including its category and source. */
-    data class MacroMetadata(
-            val macro: Macro,
-            val category: String, // "system", "default", "adapter", "user"
-            val sourcePath: String
-    )
+    fun loadMacros(macroDirs: List<Path>): List<Macro> {
+        val macroMap = linkedMapOf<String, Macro>()
 
-    /**
-     * Load all macros from the specified directories with priority-based override.
-     *
-     * Loading priority (later overrides earlier):
-     * 1. System macros (macros/) - deprecated, lowest priority
-     * 2. DBT default macros (default/)
-     * 3. Adapter-specific macros (adapters/postgres/)
-     * 4. User project macros (from macroDirs)
-     *
-     * @param macroDirs List of directories to search for macro files
-     * @return Map of macro name to Macro object (later macros override earlier ones)
-     */
-    fun loadMacros(macroDirs: List<Path>, adapterName: String = "postgres"): List<Macro> {
-        val macroMap = mutableMapOf<String, Macro>()
+        for (dir in macroDirs) {
+            if (!Files.exists(dir) || !Files.isDirectory(dir)) continue
 
-        // 1. Load DBT default macros
-        loadResourceMacros("default").forEach { macroMap[it.name] = it }
-
-        // 2. Load adapter-specific macros
-        loadResourceMacros("adapters/$adapterName").forEach { macroMap[it.name] = it }
-
-        // 3. Load user project macros (highest priority - can override everything)
-        loadUserProjectMacros(macroDirs).forEach { macroMap[it.name] = it }
+            Files.walk(dir).use { stream ->
+                stream.asSequence()
+                    .filter { Files.isRegularFile(it) && it.extension.equals("sql", ignoreCase = true) }
+                    .sorted()
+                    .forEach { file ->
+                        try {
+                            parseMacroFile(file).forEach { macro ->
+                                macroMap[macro.name] = macro
+                            }
+                        } catch (e: Exception) {
+                            logger.warn("Failed to parse macro file {}: {}", file, e.message)
+                        }
+                    }
+            }
+        }
 
         return macroMap.values.toList()
     }
 
-    /**
-     * Load all macros with metadata about their category and source.
-     *
-     * @param macroDirs List of directories to search for macro files
-     * @return List of MacroMetadata objects with category and source information
-     */
-    fun loadMacrosWithMetadata(
-            macroDirs: List<Path>,
-            adapterName: String = "postgres"
-    ): List<MacroMetadata> {
-        val metadata = mutableListOf<MacroMetadata>()
+    fun parseMacroFile(file: Path): List<Macro> = parseMacroContent(file.readText(), file)
 
-        // 1. Load DBT default macros
-        loadResourceMacros("default").forEach {
-            metadata.add(MacroMetadata(it, "default", it.path.toString()))
-        }
-
-        // 2. Load adapter-specific macros
-        loadResourceMacros("adapters/$adapterName").forEach {
-            metadata.add(MacroMetadata(it, "adapter", it.path.toString()))
-        }
-
-        // 3. Load user project macros
-        loadUserProjectMacros(macroDirs).forEach {
-            metadata.add(MacroMetadata(it, "user", it.path.toString()))
-        }
-
-        return metadata
-    }
-
-    /**
-     * Load macros from a resource directory recursively.
-     *
-     * @param resourceSubdir Subdirectory under resources/ to load from (e.g., "default",
-     * "adapters/postgres")
-     * @return List of macros found in the resource directory
-     */
-    private fun loadResourceMacros(resourceSubdir: String): List<Macro> {
+    fun parseMacroContent(content: String, sourcePath: Path): List<Macro> {
         val macros = mutableListOf<Macro>()
+        val startPattern = Regex("""(?s)\{%-?\s*macro\s+(\w+)\s*\((.*?)\)\s*-?%\}""")
+        val endPattern = Regex("""\{%-?\s*endmacro\s*-?%\}""")
 
-        try {
-            // Get the resource URL for the directory
-            val resourceUrl = javaClass.classLoader.getResource(resourceSubdir)
+        var cursor = 0
+        while (cursor < content.length) {
+            val startMatch = startPattern.find(content, cursor) ?: break
+            val name = startMatch.groupValues[1]
+            val rawSignature = startMatch.groupValues[2].trim()
+            val argNames = splitArguments(rawSignature)
+                .map { it.substringBefore("=").trim() }
+                .filter { it.isNotEmpty() }
 
-            if (resourceUrl != null) {
-                // Handle both file system and JAR resources
-                val uri = resourceUrl.toURI()
+            val bodyStart = startMatch.range.last + 1
+            val endMatch = endPattern.find(content, bodyStart) ?: break
+            val body = content.substring(bodyStart, endMatch.range.first).trim()
 
-                if (uri.scheme == "jar") {
-                    // Running from JAR - need to read from JAR file system
-                    val fs =
-                            try {
-                                java.nio.file.FileSystems.newFileSystem(
-                                        uri,
-                                        emptyMap<String, Any>()
-                                )
-                            } catch (e: java.nio.file.FileSystemAlreadyExistsException) {
-                                java.nio.file.FileSystems.getFileSystem(uri)
-                            }
-
-                    val resourcePath = fs.getPath("/$resourceSubdir")
-                    if (Files.exists(resourcePath)) {
-                        Files.walk(resourcePath)
-                                .asSequence()
-                                .filter {
-                                    Files.isRegularFile(it) && it.toString().endsWith(".sql")
-                                }
-                                .forEach { file ->
-                                    try {
-                                        val content = Files.readString(file)
-                                        macros.addAll(parseMacroContent(content, file))
-                                    } catch (e: Exception) {
-                                        println(
-                                                "Warning: Failed to parse resource macro $file: ${e.message}"
-                                        )
-                                    }
-                                }
-                    }
-                } else {
-                    // Running from file system (development)
-                    val resourcePath = Path.of(uri)
-                    if (Files.exists(resourcePath)) {
-                        Files.walk(resourcePath)
-                                .asSequence()
-                                .filter { Files.isRegularFile(it) && it.extension == "sql" }
-                                .forEach { file ->
-                                    try {
-                                        macros.addAll(parseMacroFile(file))
-                                    } catch (e: Exception) {
-                                        println(
-                                                "Warning: Failed to parse resource macro $file: ${e.message}"
-                                        )
-                                    }
-                                }
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            println("Warning: Failed to load resource macros from $resourceSubdir: ${e.message}")
-        }
-
-        return macros
-    }
-
-    /**
-     * Load macros from user project directories.
-     *
-     * @param macroDirs List of directories to search for macro files
-     * @return List of macros found in user project directories
-     */
-    private fun loadUserProjectMacros(macroDirs: List<Path>): List<Macro> {
-        val macros = mutableListOf<Macro>()
-
-        for (dir in macroDirs) {
-            if (!Files.exists(dir) || !Files.isDirectory(dir)) {
-                continue
-            }
-
-            Files.walk(dir)
-                    .asSequence()
-                    .filter { Files.isRegularFile(it) && it.extension == "sql" }
-                    .forEach { file ->
-                        try {
-                            macros.addAll(parseMacroFile(file))
-                        } catch (e: Exception) {
-                            println("Warning: Failed to parse macro file $file: ${e.message}")
-                        }
-                    }
-        }
-
-        return macros
-    }
-
-    fun parseMacroFile(file: Path): List<Macro> {
-        val content = file.readText()
-        return parseMacroContent(content, file)
-    }
-
-    private fun parseMacroContent(content: String, sourcePath: Path): List<Macro> {
-        val macros = mutableListOf<Macro>()
-
-        val macroPattern =
-                Regex(
-                        """\{%-?\s*macro\s+(\w+)\s*\(([^)]*)\)\s*-?%\}(.*?)\{%-?\s*endmacro\s*-?%\}""",
-                        setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.MULTILINE)
+            macros.add(
+                Macro(
+                    name = name,
+                    arguments = argNames,
+                    body = body,
+                    path = sourcePath,
+                    rawSignature = rawSignature
                 )
-
-        macroPattern.findAll(content).forEach { match ->
-            val name = match.groupValues[1]
-            val argsString = match.groupValues[2].trim()
-            val body = match.groupValues[3].trim()
-
-            val arguments =
-                    if (argsString.isNotEmpty()) {
-                        argsString.split(",").map { it.trim().split("=")[0].trim() }.filter {
-                            it.isNotEmpty()
-                        }
-                    } else {
-                        emptyList()
-                    }
-
-            macros.add(Macro(name, arguments, body, sourcePath))
+            )
+            cursor = endMatch.range.last + 1
         }
 
         return macros
+    }
+
+    private fun splitArguments(rawSignature: String): List<String> {
+        if (rawSignature.isBlank()) return emptyList()
+        val parts = mutableListOf<String>()
+        val current = StringBuilder()
+        var inSingle = false
+        var inDouble = false
+        var parenDepth = 0
+
+        for (i in rawSignature.indices) {
+            val ch = rawSignature[i]
+            val escaped = i > 0 && rawSignature[i - 1] == '\\'
+            when {
+                ch == '\'' && !inDouble && !escaped -> {
+                    inSingle = !inSingle
+                    current.append(ch)
+                }
+                ch == '"' && !inSingle && !escaped -> {
+                    inDouble = !inDouble
+                    current.append(ch)
+                }
+                ch == '(' && !inSingle && !inDouble -> {
+                    parenDepth++
+                    current.append(ch)
+                }
+                ch == ')' && !inSingle && !inDouble -> {
+                    parenDepth = (parenDepth - 1).coerceAtLeast(0)
+                    current.append(ch)
+                }
+                ch == ',' && !inSingle && !inDouble && parenDepth == 0 -> {
+                    parts.add(current.toString().trim())
+                    current.clear()
+                }
+                else -> current.append(ch)
+            }
+        }
+        if (current.isNotEmpty()) {
+            parts.add(current.toString().trim())
+        }
+        return parts
     }
 }

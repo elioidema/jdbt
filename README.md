@@ -1,435 +1,200 @@
-# JDBT - JVM-Based Data Build Tool
+# JDBT 2.0 — Embeddable JVM SQL-DAG Runner
 
-A modern, JVM-based implementation of DBT (Data Build Tool) written in Kotlin. JDBT provides a compatible alternative to DBT that runs on the JVM, enabling seamless integration with existing DBT projects while leveraging the power and ecosystem of the Java platform.
+A lean, zero-Python, Kotlin/JVM SQL transformation engine inspired by dbt's project conventions (`dbt_project.yml`, `profiles.yml`, `models/**/*.sql`, `macros/**/*.sql`, `tests/**/*.sql`, `sources.yml`).
 
-## Table of Contents
+Run SQL model DAGs from the **CLI** or **embed directly inside Java/Kotlin applications** (Spring Boot, Ktor, batch jobs) using an existing JDBC `DataSource` or `Connection`.
 
-- [Introduction](#introduction)
-- [Features](#features)
-- [Compatibility with DBT](#compatibility-with-dbt)
-- [Quick Start](#quick-start)
-- [Usage](#usage)
-- [Migrating from DBT](#migrating-from-dbt)
-- [Development](#development)
-- [Roadmap](#roadmap)
-- [Contributing](#contributing)
-- [License](#license)
-- [Acknowledgments](#acknowledgments)
+> **Design Philosophy (2026 Rewrite):** Rather than trying to emulate dbt-core's Python-Jinja materialization runtime inside Jinjava (a losing battle now that official `dbt-oss` v2.0 ships as a native Rust binary), JDBT 2.0 implements `table`, `view`, `ephemeral`, and `incremental` materializations **natively in Kotlin per SQL dialect** (`DuckDB`, `PostgreSQL`, `Oracle`). Jinjava is used strictly for what it is great at: `ref()`, `source()`, `config()`, `var()`, `is_incremental()`, and user SQL macros.
 
-## Introduction
+---
 
-JDBT is a JVM-native implementation of DBT that allows you to:
-- Run existing DBT projects without Python dependencies
-- Leverage the JVM ecosystem for data transformation workflows
-- Integrate data pipelines with Java/Kotlin applications
-- Use familiar DBT syntax and project structure
+## Key Features
 
-Built with Kotlin and designed for performance, JDBT supports the core DBT features you rely on while providing a path to JVM-based data engineering.
+- **Embeddable JVM Library (`JdbtEngine`)** — Run, compile, test, validate, and inspect DAGs programmatically from Kotlin or Java with a `DataSource`, `Connection`, or `profiles.yml`.
+- **Native SQL Dialects** — Clean, deterministic Kotlin DDL for **DuckDB**, **PostgreSQL**, and **Oracle** (no vendored dbt macros, no macro migration step).
+- **Materializations**
+  - `view` — `CREATE OR REPLACE VIEW` (or `DROP VIEW` + `CREATE VIEW` on PostgreSQL)
+  - `table` — `CREATE OR REPLACE TABLE` (DuckDB), atomic temp-table rename (PostgreSQL), drop/create (Oracle)
+  - `ephemeral` — Recursive topological CTE inlining (merges cleanly into models that already have a `WITH` clause)
+  - `incremental` — Supports `append`, `delete+insert`, and `merge` strategies with `unique_key`, `is_incremental()`, `{{ this }}`, and `--full-refresh`
+- **Model Configuration & Hierarchy** — Recursive `models/**/*.sql` discovery with dbt-style hierarchical `dbt_project.yml` `models:` config overridden by inline `{{ config(...) }}` (including `pre_hook` and `post_hook`).
+- **Jinja2 Templating (Jinjava 2.8)** — `ref()`, `source()`, `config()`, `var()`, `env_var()`, `is_incremental()`, `{{ this }}`, `{{ target }}`, and user macros with **native default arguments**.
+- **Data Quality Tests** — Singular SQL tests (`tests/**/*.sql`) plus YAML generic column tests (`not_null`, `unique`, `accepted_values`, `relationships`).
+- **Model Selection** — Exact names, globs (`stg_*`), graph operators (`+model`, `model+`, `+model+`, `@model`), `tag:`, `path:`, `config.<k>:<v>`, `source:`, comma intersection, and `--exclude`.
+- **Static Validation & DAG Export** — `jdbt validate` catches missing refs, cycles, bad incremental configs, and template syntax errors offline; `jdbt dag` outputs ASCII trees, **Mermaid** diagrams, or **Graphviz DOT**.
 
-## Features
+---
 
-### Core DBT Compatibility
+## Quick Start (Zero External Setup)
 
-- ✅ **Model Execution** - Run SQL models with dependency resolution and topological sorting
-- ✅ **Jinja Templating** - Full support for `{{ ref() }}`, `{{ source() }}`, and `{{ config() }}`
-- ✅ **Materialization Strategies**
-  - `table` - Full refresh with DROP/CREATE
-  - `view` - CREATE OR REPLACE VIEW
-  - `ephemeral` - Injected as CTEs (Common Table Expressions)
-- ✅ **Model Configuration** - `enabled`, `alias`, `schema`, `tags`, `materialized`
-- ✅ **Model Selection** - Powerful `--select` and `--exclude` syntax with wildcards and graph operators
-- ✅ **Macros** - Reusable SQL snippets with Jinja2 syntax
-- ✅ **Adapter Dispatch** - Database-specific macro implementations
-
-### Advanced Features
-
-- **Automatic Schema Creation** - Schemas created automatically if they don't exist
-- **Schema Concatenation** - Custom schemas concatenated with default schema (e.g., `public_custom_schema`)
-- **Ephemeral Models as CTEs** - Recursive dependency resolution with proper topological ordering
-- **DBT-Style Logging** - Execution time tracking and row count reporting
-- **Macro Migration** - Automated conversion of DBT macros to JDBT format
-- **Macro Discovery** - List all available macros with source paths and categories
-- **Macro Usage Tracking** - See which macros were used during model execution
-
-### Database Support
-
-- PostgreSQL
-- Oracle  
-- DuckDB (with file search path support)
-
-## Compatibility with DBT
-
-### What Works
-
-JDBT is compatible with most DBT projects out of the box:
-
-| Feature | Status | Notes |
-|---------|--------|-------|
-| SQL Models | ✅ Full | All materialization types supported |
-| Jinja Templates | ✅ Full | Using Jinjava library |
-| `ref()` and `source()` | ✅ Full | Dependency resolution works |
-| Model Selection | ✅ Full | `--select`, `--exclude`, graph operators |
-| Macros | ✅ Partial | Utility macros work, see migration guide |
-| Tests | ⏳ Planned | Not yet implemented |
-| Snapshots | ⏳ Planned | Not yet implemented |
-| Incremental Models | ⏳ Planned | Not yet implemented |
-
-### Differences from DBT
-
-- **Macro Syntax**: Default arguments use `{% set %}` instead of `arg=value` (auto-migrated)
-- **Adapter Methods**: Limited adapter API (core features available)
-- **Python Models**: Not supported (SQL only)
-- **Hooks**: Pre/post hooks not yet implemented
-
-## Quick Start
-
-### Prerequisites
-
-- JDK 21 or higher
-- Gradle 8.x (included via wrapper)
-
-### Installation
+The included [`sample_project`](sample_project/) defaults to an embedded **DuckDB** database (`target/sample.duckdb`), so you can run it immediately with only JDK 21 installed:
 
 ```bash
-git clone <repository-url>
-cd jdbt
+# 1. Validate the sample project statically
+./gradlew :app:run --args="validate --project-dir sample_project"
+
+# 2. Inspect the dependency graph (tree, mermaid, or dot)
+./gradlew :app:run --args="dag --project-dir sample_project --format tree"
+
+# 3. Run all models (creates DuckDB tables, views, ephemeral CTEs, and incremental ledger)
+./gradlew :app:run --args="run --project-dir sample_project --visualize-dag"
+
+# 4. Re-run to see the incremental delete+insert strategy in action
+./gradlew :app:run --args="run --project-dir sample_project --select factuur_ledger"
+
+# 5. Run all singular + YAML schema tests (not_null, unique, accepted_values, relationships)
+./gradlew :app:run --args="test --project-dir sample_project"
 ```
 
-### Your First JDBT Project
+On Windows, you can also use the included shortcuts:
 
-1. **Create `profiles.yml`**:
-```yaml
-default:
-  target: dev
-  outputs:
-    dev:
-      type: postgres
-      host: localhost
-      user: your_user
-      pass: your_password
-      port: 5432
-      dbname: your_database
-      schema: public
+```bat
+run.bat
+test.bat
 ```
 
-2. **Create `dbt_project.yml`**:
-```yaml
-name: 'my_project'
-version: '1.0.0'
-config-version: 2
-profile: 'default'
-model-paths: ['models']
+---
+
+## CLI Reference
+
+| Command | Description |
+|---|---|
+| `jdbt run` | Execute models in DAG order (`--project-dir`, `--profiles-dir`, `--target/-t`, `--select/-s`, `--exclude`, `--full-refresh`, `--fail-fast`, `--vars`, `--log-sql`, `--visualize-dag`) |
+| `jdbt compile` | Compile models to `target/compiled/<project>/models/*.sql` without touching the database |
+| `jdbt test` | Run singular SQL tests (`tests/**/*.sql`) and YAML generic tests (`not_null`, `unique`, `accepted_values`, `relationships`) |
+| `jdbt dag` | Render the model DAG (`--format tree\|mermaid\|dot`, supports `--select` and `--exclude`) |
+| `jdbt validate` | Static validation of config, refs, sources, cycles, incremental rules, and Jinja syntax |
+| `jdbt list-macros` | List user-defined macros (`--format table\|json\|csv`) |
+
+### Selection Examples
+
+```bash
+jdbt run --project-dir sample_project --select "+factuur_totaal_per_personeel"
+jdbt run --project-dir sample_project --select "tag:mart" --exclude "factuur_ledger"
+jdbt run --project-dir sample_project --select "path:models/staging,config.materialized:table"
+jdbt run --project-dir sample_project --vars '{"vat_rate": 0.09, "min_bedrag": 50}'
+jdbt run --project-dir sample_project --target postgres_dev --full-refresh
 ```
 
-3. **Create your first model** (`models/my_model.sql`):
+---
+
+## Embedding JDBT in a Kotlin / Java Application
+
+Use [`JdbtEngine`](app/src/main/kotlin/io/jdbt/JdbtEngine.kt) to run SQL pipelines directly inside your JVM service without spawning subprocesses:
+
+### Using an existing `DataSource` (e.g., Spring Boot / HikariCP)
+
+```kotlin
+import io.jdbt.JdbtEngine
+import io.jdbt.dialect.PostgresDialect
+import java.nio.file.Path
+
+JdbtEngine.withDataSource(
+    projectDir = Path.of("analytics"),
+    dataSource = dataSource,
+    dialect = PostgresDialect(),
+    defaultSchema = "analytics"
+).use { engine ->
+    val validation = engine.validate()
+    require(validation.isValid) { "Invalid project: ${validation.errors}" }
+
+    val runSummary = engine.run(
+        select = listOf("tag:mart"),
+        variables = mapOf("vat_rate" to 0.21)
+    )
+    check(runSummary.isSuccess) { "Failed models: ${runSummary.failed}" }
+
+    val testSummary = engine.test()
+    check(testSummary.isSuccess) { "Failed tests: ${testSummary.failed}" }
+}
+```
+
+### Using `profiles.yml` or an externally managed `Connection`
+
+```kotlin
+// From dbt_project.yml + profiles.yml
+JdbtEngine.fromProject(Path.of("sample_project"), target = "duckdb_dev").use { engine ->
+    val summary = engine.run()
+    println("Succeeded: ${summary.succeeded}, duration: ${summary.totalDurationMs} ms")
+}
+
+// Bound to a caller-managed java.sql.Connection (caller remains responsible for closing)
+JdbtEngine.withConnection(
+    projectDir = Path.of("sample_project"),
+    connection = jdbcConnection,
+    dialect = DuckDbDialect(),
+    defaultSchema = "analytics"
+).use { engine ->
+    engine.run(fullRefresh = true)
+}
+```
+
+---
+
+## Dialect Support Matrix
+
+| Capability | DuckDB (`duckdb`) | PostgreSQL (`postgres`) | Oracle (`oracle`) |
+|---|---|---|---|
+| Schema auto-creation | `CREATE SCHEMA IF NOT EXISTS` | `CREATE SCHEMA IF NOT EXISTS` | Skipped (Oracle schemas = users) |
+| `table` | `CREATE OR REPLACE TABLE` | Temp table + atomic `ALTER TABLE RENAME` | `DROP TABLE IF EXISTS` + `CREATE TABLE AS` |
+| `view` | `CREATE OR REPLACE VIEW` | `DROP VIEW IF EXISTS` + `CREATE VIEW` | `CREATE OR REPLACE VIEW` |
+| `ephemeral` | CTE injection | CTE injection | CTE injection |
+| `incremental`: `append` | `INSERT INTO` | `INSERT INTO` | `INSERT INTO` |
+| `incremental`: `delete+insert` | Temp table + `DELETE` + `INSERT` | Temp table + `DELETE USING` + `INSERT` | Staging table + `DELETE` + `INSERT` |
+| `incremental`: `merge` | Temp table + `MERGE INTO` | Temp table + `MERGE INTO` (PG 15+) | Inline `MERGE INTO` |
+| Transactional DDL | Yes | Yes | No (Oracle DDL auto-commits) |
+| Relation comments | `COMMENT ON` | `COMMENT ON` | `COMMENT ON TABLE` |
+
+---
+
+## Project Configuration
+
+### `profiles.yml`
+Searched in order: `--profiles-dir`, `<projectDir>/profiles.yml`, `~/.dbt/profiles.yml`.
+Supports `${ENV_VAR}`, `${ENV_VAR:-default}`, and `{{ env_var('ENV_VAR', 'default') }}` expansion, as well as optional `jdbc_url` overrides.
+
+### `models/**/schema.yml` & `sources.yml`
+Supports dbt-style `sources:` (with `database`, `schema`, and table `identifier`) and `models:` column tests (`not_null`, `unique`, `accepted_values`, `relationships`).
+
+### User Macros (`macros/**/*.sql`)
+Standard Jinja2 macro signatures with default arguments work natively — no migration step needed:
+
 ```sql
-{{ config(materialized='table') }}
-
-select 1 as id, 'Hello JDBT' as message
+{% macro eur_with_vat(column_name, vat_rate=0.21, precision=2) %}
+    ROUND(CAST({{ column_name }} AS DOUBLE) * (1.0 + {{ vat_rate }}), {{ precision }})
+{% endmacro %}
 ```
 
-4. **Run it**:
-```bash
-./gradlew run --args="run --project-dir ."
-```
+---
 
-## Usage
+## Building, Testing & Packaging
 
-### Run Command
-
-Execute models in your project:
+**Prerequisites:** JDK 21+ (Gradle 9.9.3 is included via wrapper).
 
 ```bash
-# Run all models
-./gradlew run --args="run --project-dir /path/to/project"
-
-# Run with DDL logging
-./gradlew run --args="run --project-dir /path/to/project --log-sql"
-
-# Run specific models
-./gradlew run --args="run --project-dir /path/to/project --select my_model"
-
-# Run with exclusions
-./gradlew run --args="run --project-dir /path/to/project --select 'model_*' --exclude model_a"
-```
-
-**Options**:
-- `--project-dir` - Path to your DBT project (required)
-- `--select` - Select specific models (supports wildcards, graph operators)
-- `--exclude` - Exclude specific models
-- `--log-sql` - Log generated DDL statements
-- `--visualize-dag` - Generate DAG visualization
-- `--list-macros` - List all macros used during execution
-
-### Compile Command
-
-Generate SQL without executing:
-
-```bash
-# Compile all models
-./gradlew run --args="compile --project-dir /path/to/project"
-
-# Compile specific models
-./gradlew run --args="compile --project-dir /path/to/project --select my_model"
-```
-
-Output is written to `target/compiled/<project_name>/models/`
-
-**Use Cases**:
-- Debugging - Inspect final SQL before execution
-- Validation - Verify Jinja templating and macro resolution
-- Manual Execution - Copy compiled SQL to run in your database client
-- CI/CD - Validate model compilation in automated pipelines
-
-### Test Command
-
-Run tests on your models:
-
-```bash
-# Run all tests
-./gradlew run --args="test --project-dir /path/to/project"
-
-# Run specific tests
-./gradlew run --args="test --project-dir /path/to/project --select test_name"
-```
-
-### List Macros Command
-
-List all available macros with their sources and categories:
-
-```bash
-# List all macros
-./gradlew run --args="list-macros --project-dir /path/to/project"
-
-# Filter by category
-./gradlew run --args="list-macros --project-dir /path/to/project --category system"
-./gradlew run --args="list-macros --project-dir /path/to/project --category adapter"
-
-# Output as JSON
-./gradlew run --args="list-macros --project-dir /path/to/project --format json"
-
-# Output as CSV
-./gradlew run --args="list-macros --project-dir /path/to/project --format csv"
-```
-
-**Options**:
-- `--category` - Filter by category: `system`, `default`, `adapter`, `user`, or `all` (default: `all`)
-- `--format` - Output format: `table`, `json`, or `csv` (default: `table`)
-
-**Categories**:
-- `system` - Core JDBT macros (create_table_as, create_view_as, etc.)
-- `default` - DBT default macros
-- `adapter` - Database-specific macros (postgres__, oracle__, etc.)
-- `user` - Project-specific macros from your macros/ directory
-
-**Use Cases**:
-- **Discovery**: See what macros are available
-- **Debugging**: Find macro source files
-- **Documentation**: Generate macro inventory
-- **Analysis**: Understand macro loading priority
-
-### Migrate Command
-
-Convert DBT macros to JDBT format:
-
-```bash
-# Migrate all macros
-./gradlew run --args="migrate --project-dir /path/to/project"
-
-# Revert migrations
-./gradlew run --args="migrate --project-dir /path/to/project --revert"
-```
-
-**What It Does**:
-1. Converts default argument syntax (`arg=value` → `{% set %}`)
-2. Replaces `adapter.dispatch()` with direct macro calls
-3. Removes unsupported features (`run_hooks`, `statement` blocks)
-4. Skips materialization and test files automatically
-5. Creates `.original` backups for safety
-
-### Model Selection Syntax
-
-JDBT supports DBT's powerful selection syntax:
-
-```bash
-# Wildcards
---select "model_*"              # All models starting with "model_"
---select "*_staging"            # All models ending with "_staging"
-
-# Graph operators
---select "+model_b"             # model_b and all upstream dependencies
---select "model_a+"             # model_a and all downstream dependencies
---select "+model_b+"            # model_b, upstream, and downstream
---select "@model_b"             # model_b and all ancestors of descendants
-
-# Selector methods
---select "tag:nightly"          # Models tagged 'nightly'
---select "path:models/staging"  # Models in staging directory
---select "config.materialized:table"  # All table materializations
-
-# Intersection (comma = AND)
---select "tag:nightly,path:models/staging"  # Tagged AND in path
-
-# Exclusion
---select "model_*" --exclude "model_a"
-```
-
-## Migrating from DBT
-
-### Step 1: Verify Compatibility
-
-Check your DBT project for features that need migration:
-
-```bash
-# Check for macros with default arguments
-grep -r "macro.*=" macros/
-
-# Check for Python models
-find models/ -name "*.py"
-```
-
-### Step 2: Run Migration
-
-```bash
-./gradlew run --args="migrate --project-dir /path/to/your/dbt/project"
-```
-
-This will:
-- ✅ Convert macro default arguments
-- ✅ Replace `adapter.dispatch()` calls
-- ✅ Remove unsupported DBT features
-- ✅ Create `.original` backups
-
-### Step 3: Test Your Project
-
-```bash
-# Compile to check for errors
-./gradlew run --args="compile --project-dir /path/to/your/dbt/project"
-
-# Run a single model
-./gradlew run --args="run --project-dir /path/to/your/dbt/project --select my_model"
-
-# Run all models
-./gradlew run --args="run --project-dir /path/to/your/dbt/project"
-```
-
-### Step 4: Review Skipped Files
-
-The migrate command skips files that aren't compatible:
-- Materialization definitions (`materializations/`)
-- Test macros (`generic_test_sql/`, `unit_test_sql/`)
-
-These features aren't needed for model execution in JDBT.
-
-### Revert if Needed
-
-```bash
-./gradlew run --args="migrate --project-dir /path/to/your/dbt/project --revert"
-```
-
-For detailed migration patterns, see [MACRO_MIGRATION.md](MACRO_MIGRATION.md).
-
-## Development
-
-### Running Tests
-
-```bash
+# Run unit tests + DuckDB end-to-end integration tests
 ./gradlew test
+
+# Build fat JAR (app/build/libs/jdbt-2.0.0.jar)
+./gradlew :app:shadowJar
+
+# Build all distribution archives (fat JAR, ZIP, TAR with bin/jdbt launch scripts)
+./gradlew :app:packageAll
+
+# Run the packaged fat JAR directly
+java -jar app/build/libs/jdbt-2.0.0.jar run --project-dir sample_project
 ```
 
-### Building the Project
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for module boundaries and instructions on adding new SQL dialects.
 
-```bash
-./gradlew build
-```
+---
 
-### Running the Sample Project
+## Tech Stack (December 2026)
 
-```bash
-./run.bat  # Windows
-./gradlew run --args="run --project-dir sample_project"  # Cross-platform
-```
-
-### Distribution
-
-Build distributable packages:
-
-```bash
-# Fat JAR (single executable with all dependencies)
-./gradlew shadowJar
-
-# Distribution packages (ZIP/TAR with launch scripts)
-./gradlew distZip distTar
-
-# Build everything
-./gradlew package
-```
-
-**Outputs**:
-- Fat JAR: `app/build/libs/jdbt-1.0.0.jar`
-- Distribution ZIP: `app/build/distributions/app.zip`
-- Distribution TAR: `app/build/distributions/app.tar`
-
-**Using Packaged Application**:
-
-```bash
-# Fat JAR
-java -jar jdbt-1.0.0.jar run --project-dir /path/to/project
-
-# Distribution (after extracting)
-./bin/jdbt run --project-dir /path/to/project  # Unix/Linux/Mac
-bin\jdbt.bat run --project-dir C:\path\to\project  # Windows
-
-# Custom JVM options
-export JDBT_OPTS="-Xmx1g"
-./bin/jdbt run --project-dir /path/to/project
-```
-
-### Architecture
-
-JDBT is built with a modular architecture:
-
-- **Parser Layer** - Parses `dbt_project.yml`, `profiles.yml`, and SQL models
-- **Template Engine** - Jinja2-compatible templating using Jinjava
-- **DAG Builder** - Topological sorting of models based on dependencies
-- **Execution Engine** - Materializes models with proper schema management
-- **Database Adapters** - Pluggable adapters for different database types
-
-## Roadmap
-
-- [x] Model selection syntax (`--select`, `--exclude`)
-- [x] Macro support (including system macros and dispatch)
-- [x] Migration tooling (`migrate` command)
-- [x] Compile command
-- [ ] Incremental materialization
-- [ ] Snapshot support
-- [ ] Test execution
-- [ ] Documentation generation
-- [ ] Additional database adapters (Snowflake, BigQuery, Redshift)
-- [ ] Parallel execution
-- [ ] Pre/post hooks
-
-## Contributing
-
-Contributions are welcome! Please feel free to submit issues or pull requests.
-
-### Guidelines
-
-- Follow Kotlin coding conventions
-- Add tests for new features
-- Update documentation as needed
-- Keep commits focused and atomic
-
-## License
-
-[Your License Here]
-
-## Acknowledgments
-
-Inspired by [dbt-core](https://github.com/dbt-labs/dbt-core) by dbt Labs.
-
-Built with:
-- [Kotlin](https://kotlinlang.org/)
-- [Jinjava](https://github.com/HubSpot/jinjava) - Jinja2 templating for Java
-- [Clikt](https://github.com/ajalt/clikt) - Kotlin command-line interface
-- [SnakeYAML](https://bitbucket.org/snakeyaml/snakeyaml) - YAML parser
+- **Kotlin** `2.5.0` / **Gradle** `9.9.3` / **Shadow** `com.gradleup.shadow:9.6.1`
+- **Jinjava** `2.8.5` (Jinja2 templating)
+- **Clikt** `5.2.1` (CLI)
+- **Jackson** `2.23.0` (YAML / JSON parsing)
+- **DuckDB JDBC** `2.0.1.0`, **PostgreSQL JDBC** `42.7.15`, **Oracle `ojdbc11`** `23.26.4.0.0`
+- **SLF4J** `2.0.20` / **Logback** `1.6.8`
+- **JUnit Jupiter** `6.1.3` / **Mockito** `5.25.0`

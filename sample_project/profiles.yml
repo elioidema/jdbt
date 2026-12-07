@@ -1,12 +1,34 @@
-default:
-  target: postgres_dev
+sample_profile:
+  target: duckdb_dev
   outputs:
+    # Default local target — works out of the box with zero external setup
+    duckdb_dev:
+      type: duckdb
+      path: "target/sample.duckdb"
+      schema: analytics
+
+    # In-memory DuckDB target (ephemeral, useful for CI/CD)
+    duckdb_memory:
+      type: duckdb
+      path: ":memory:"
+      schema: analytics
+
+    # Example PostgreSQL target (override credentials via environment variables)
     postgres_dev:
       type: postgres
-      host: localhost
-      user: dbt_user
-      pass: dbt_pass
+      host: "${PG_HOST:-localhost}"
       port: 5432
-      dbname: dbt_database
+      user: "${PG_USER:-dbt_user}"
+      pass: "${PG_PASS:-dbt_pass}"
+      dbname: "${PG_DB:-dbt_database}"
       schema: public
-      threads: 1
+
+    # Example Oracle target
+    oracle_dev:
+      type: oracle
+      host: "${ORA_HOST:-localhost}"
+      port: 1521
+      service_name: "${ORA_SERVICE:-FREEPDB1}"
+      user: "${ORA_USER:-analytics}"
+      pass: "${ORA_PASS:-secret}"
+      schema: ANALYTICS

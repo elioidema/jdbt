@@ -2,40 +2,44 @@ package io.jdbt.execution
 
 import io.jdbt.model.DbtModel
 
+/**
+ * Builds a deterministic topological execution order from model `ref()` dependencies
+ * and fails fast with the full cycle path if a dependency cycle exists.
+ */
 class DagBuilder {
 
     fun buildDag(models: List<DbtModel>): List<DbtModel> {
-        val modelMap = models.associateBy { it.name }
+        val orderedInput = models.sortedBy { it.name }
+        val modelMap = orderedInput.associateBy { it.name }
         val visited = mutableSetOf<String>()
-        val recursionStack = mutableSetOf<String>()
+        val visitingPath = mutableListOf<String>()
         val sortedList = mutableListOf<DbtModel>()
 
         fun visit(modelName: String) {
-            if (recursionStack.contains(modelName)) {
-                throw IllegalStateException("Cycle detected involving model: $modelName")
+            val cycleIndex = visitingPath.indexOf(modelName)
+            if (cycleIndex >= 0) {
+                val cycle = (visitingPath.subList(cycleIndex, visitingPath.size) + modelName)
+                    .joinToString(" -> ")
+                throw IllegalStateException("Cycle detected involving model: $cycle")
             }
-            if (visited.contains(modelName)) {
-                return
-            }
+            if (modelName in visited) return
 
-            recursionStack.add(modelName)
-            val model = modelMap[modelName] ?: error("Model $modelName not found")
+            visitingPath.add(modelName)
+            val model = modelMap[modelName] ?: error("Model '$modelName' not found")
 
-            // Visit dependencies
-            model.refs.forEach { refName ->
-                // Only visit if the ref is a model in the project
-                if (modelMap.containsKey(refName)) {
+            model.refs.sorted().forEach { refName ->
+                if (refName in modelMap) {
                     visit(refName)
                 }
             }
 
-            recursionStack.remove(modelName)
+            visitingPath.removeAt(visitingPath.lastIndex)
             visited.add(modelName)
             sortedList.add(model)
         }
 
-        models.forEach { model ->
-            if (!visited.contains(model.name)) {
+        orderedInput.forEach { model ->
+            if (model.name !in visited) {
                 visit(model.name)
             }
         }

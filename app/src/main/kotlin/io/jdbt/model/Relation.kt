@@ -1,61 +1,56 @@
 package io.jdbt.model
 
+import com.hubspot.jinjava.el.ext.NamedParameter
+
 /**
- * Represents a database relation (table/view) with database, schema, and identifier components.
- * This class provides DBT-compatible methods for rendering relation names with various options.
+ * Represents a database relation (table or view) with optional database and schema qualifiers.
  */
 data class Relation(
-        val database: String? = null,
-        val schema: String? = null,
-        val identifier: String
+    val database: String? = null,
+    val schema: String? = null,
+    val identifier: String,
+    val type: String? = null
 ) {
-    /**
-     * Renders the relation name with optional database and schema components.
-     *
-     * @param database Whether to include the database name (default: true if present)
-     * @param schema Whether to include the schema name (default: true if present)
-     * @return Fully qualified or partially qualified relation name
-     */
-    fun include(database: Boolean = true, schema: Boolean = true): String {
+    fun include(database: Any = true, schema: Any = true): String {
+        val includeDb = when (database) {
+            is Boolean -> database
+            is NamedParameter -> database.value as? Boolean ?: true
+            else -> true
+        }
+        val includeSchema = when (schema) {
+            is Boolean -> schema
+            is NamedParameter -> schema.value as? Boolean ?: true
+            else -> true
+        }
+
         val parts = mutableListOf<String>()
-
-        if (database && this.database != null) {
-            parts.add(this.database)
-        }
-
-        if (schema && this.schema != null) {
-            parts.add(this.schema)
-        }
-
+        if (includeDb && !this.database.isNullOrBlank()) parts.add(this.database)
+        if (includeSchema && !this.schema.isNullOrBlank()) parts.add(this.schema)
         parts.add(identifier)
-
         return parts.joinToString(".")
     }
 
-    /** Default string representation - fully qualified name. */
-    override fun toString(): String {
-        return include(database = true, schema = true)
-    }
+    fun render(): String = include(database = true, schema = true)
 
-    /**
-     * DBT-compatible render method - returns the fully qualified relation name. This is called by
-     * DBT macros when outputting the relation.
-     */
-    fun render(): String {
-        return toString()
-    }
+    override fun toString(): String = render()
+
+    fun withoutIdentifier(): Relation = copy(identifier = "")
+
+    fun incorporate(
+        database: String? = this.database,
+        schema: String? = this.schema,
+        identifier: String = this.identifier,
+        type: String? = this.type
+    ): Relation = Relation(database, schema, identifier, type)
 
     companion object {
-        /**
-         * Create a Relation from a simple table name string. Parses database.schema.table format.
-         */
-        fun fromString(name: String): Relation {
-            val parts = name.split(".")
+        fun fromString(name: String, type: String? = null): Relation {
+            val parts = name.split(".").map { it.trim() }.filter { it.isNotEmpty() }
             return when (parts.size) {
-                1 -> Relation(identifier = parts[0])
-                2 -> Relation(schema = parts[0], identifier = parts[1])
-                3 -> Relation(database = parts[0], schema = parts[1], identifier = parts[2])
-                else -> throw IllegalArgumentException("Invalid relation name: $name")
+                1 -> Relation(identifier = parts[0], type = type)
+                2 -> Relation(schema = parts[0], identifier = parts[1], type = type)
+                3 -> Relation(database = parts[0], schema = parts[1], identifier = parts[2], type = type)
+                else -> throw IllegalArgumentException("Invalid relation name: '$name'")
             }
         }
     }

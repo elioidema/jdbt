@@ -2,341 +2,323 @@ package io.jdbt.templating
 
 import com.hubspot.jinjava.Jinjava
 import com.hubspot.jinjava.el.ext.NamedParameter
+import com.hubspot.jinjava.interpret.TemplateError
 import com.hubspot.jinjava.lib.fn.ELFunctionDefinition
+import io.jdbt.config.SourceRegistry
+import io.jdbt.model.Macro
+import io.jdbt.model.Relation
+import org.slf4j.LoggerFactory
 
 data class ParsedMetadata(
-        val refs: Set<String>,
-        val sources: Set<Pair<String, String>>,
-        val config: Map<String, Any>,
-        val tags: List<String> = emptyList()
+    val refs: Set<String>,
+    val sources: Set<Pair<String, String>>,
+    val config: Map<String, Any>,
+    val tags: List<String> = emptyList(),
+    val templateErrors: List<String> = emptyList()
 )
 
+data class RenderContext(
+    val refMap: Map<String, String> = emptyMap(),
+    val variables: Map<String, Any?> = emptyMap(),
+    val extraContext: Map<String, Any?> = emptyMap(),
+    val thisRelation: Relation? = null,
+    val isIncremental: Boolean = false,
+    val target: Map<String, Any?> = emptyMap()
+)
+
+/**
+ * Lightweight, reusable Jinja2 template engine backed by Jinjava.
+ *
+ * Scoped intentionally to SQL templating: ref(), source(), config(), var(), env_var(),
+ * is_incremental(), {{ this }}, {{ target }}, and user-defined SQL macros (with full
+ * native support for default arguments).
+ */
 class TemplateEngine(
-        private val macros: List<io.jdbt.model.Macro> = emptyList(),
-        private val adapterName: String = "default",
-        private val statementExecutor: StatementExecutor? = null
+    private val macros: List<Macro> = emptyList(),
+    private val sourceRegistry: SourceRegistry = SourceRegistry(),
+    private val defaultVars: Map<String, Any?> = emptyMap()
 ) {
+    private val logger = LoggerFactory.getLogger(TemplateEngine::class.java)
     private val jinjava = Jinjava()
     private val macroDefinitions: String
+    private val knownMacroNames: Set<String> = macros.map { it.name }.toSet()
     private val usedMacros = mutableSetOf<String>()
 
-    /** Get the set of macro names that were used during rendering. */
+    init {
+        macroDefinitions = macros.joinToString("\n") { macro ->
+            "{%- macro ${macro.name}(${macro.rawSignature}) -%}${macro.body}{%- endmacro -%}"
+        }
+
+        jinjava.globalContext.registerFunction(
+            ELFunctionDefinition("", "ref", JdbtFunctions::class.java, "ref", String::class.java)
+        )
+        jinjava.globalContext.registerFunction(
+            ELFunctionDefinition(
+                "",
+                "source",
+                JdbtFunctions::class.java,
+                "source",
+                String::class.java,
+                String::class.java
+            )
+        )
+        jinjava.globalContext.registerFunction(
+            ELFunctionDefinition("", "config", JdbtFunctions::class.java, "config", Array<Any>::class.java)
+        )
+        jinjava.globalContext.registerFunction(
+            ELFunctionDefinition("", "var", JdbtFunctions::class.java, "varFn", Array<Any>::class.java)
+        )
+        jinjava.globalContext.registerFunction(
+            ELFunctionDefinition("", "env_var", JdbtFunctions::class.java, "envVar", Array<Any>::class.java)
+        )
+        jinjava.globalContext.registerFunction(
+            ELFunctionDefinition("", "is_incremental", JdbtFunctions::class.java, "isIncremental")
+        )
+    }
+
     fun getUsedMacros(): Set<String> = usedMacros.toSet()
 
-    /** Clear the used macros tracking. */
     fun clearUsedMacros() = usedMacros.clear()
 
-    init {
-        // Build macro definitions string
-        val definitions = StringBuilder()
-
-        // Prepend statement() macro definition for DBT compatibility
-        // This macro wraps SQL execution using execute_statement() function
-        definitions.append(
-                """
-            {%- macro statement(name, fetch_result, auto_begin, language) -%}
-                {%- set name = name if name is not none else None -%}
-                {%- set fetch_result = fetch_result if fetch_result is not none else False -%}
-                {%- set auto_begin = auto_begin if auto_begin is not none else True -%}
-                {%- set language = language if language is not none else 'sql' -%}
-                {%- set compiled_code = caller() -%}
-                {{- execute_statement(name, compiled_code, fetch_result, auto_begin) -}}
-            {%- endmacro -%}
-            {%- macro load_result(name) -%}
-                {{- get_statement_result(name) -}}
-            {%- endmacro -%}
-        """.trimIndent()
-        )
-
-        // Group macros that might need dispatch
-        // Map: baseName -> list of (fullname, adapter)
-        // e.g. "create_table_as" -> [("default__create_table_as", "default"),
-        // ("postgres__create_table_as", "postgres")]
-        val dispatchMap =
-                mutableMapOf<
-                        String,
-                        MutableList<Pair<String, String>>>() // base -> [(funcName, adapter)]
-
-        // 1. Register all concrete macros and identify potential dispatch targets
-        macros.forEach { macro ->
-            val name = macro.name
-            // Basic heuristic: contains "__" implies adapter specific
-            // e.g. default__foo, postgres__foo
-            if (name.contains("__")) {
-                val parts = name.split("__", limit = 2)
-                val adapter = parts[0]
-                val base = parts[1]
-                dispatchMap.computeIfAbsent(base) { mutableListOf() }.add(name to adapter)
-            }
-            // Add concrete definition
-            definitions.append(
-                    "{% macro ${macro.name}(${macro.arguments.joinToString(", ")}) %}${macro.body.trim()}{% endmacro %}"
-            )
-        }
-
-        // 2. Generate dispatch macros for base names
-        dispatchMap.forEach { (baseName, implementations) ->
-            // Use the arguments from the first implementation (assuming usage consistency)
-            val defaultImpl = implementations.find { it.second == "default" }
-
-            if (defaultImpl != null) {
-                // Find the macro object to get arguments
-                val macroObj = macros.find { it.name == defaultImpl.first }!!
-                val args = macroObj.arguments.joinToString(", ")
-                val argsCall =
-                        macroObj.arguments.joinToString(", ") { arg -> arg.split("=")[0].trim() }
-
-                definitions.append("{% macro $baseName($args) %}")
-
-                // Logic:
-                // {% if adapter_name == 'postgres' %}{{ postgres__base(...) }}{% else %}{{
-                // default__base(...) }}{% endif %}
-                val specificImpl = implementations.find { it.second == adapterName }
-                val targetMacro = specificImpl?.first ?: defaultImpl.first
-
-                // Call implementation macro using proper Jinja syntax
-                // The implementation outputs SQL directly, so we just call it
-                definitions.append("{{ $targetMacro($argsCall) }}")
-                definitions.append("{% endmacro %}")
-            }
-        }
-
-        macroDefinitions = definitions.toString()
-
-        jinjava.globalContext.registerFunction(
-                ELFunctionDefinition(
-                        "",
-                        "ref",
-                        JdbtFunctions::class.java,
-                        "ref",
-                        String::class.java
-                )
-        )
-        jinjava.globalContext.registerFunction(
-                ELFunctionDefinition(
-                        "",
-                        "source",
-                        JdbtFunctions::class.java,
-                        "source",
-                        String::class.java,
-                        String::class.java
-                )
-        )
-        jinjava.globalContext.registerFunction(
-                ELFunctionDefinition(
-                        "",
-                        "config",
-                        JdbtFunctions::class.java,
-                        "config",
-                        Array<Any>::class.java
-                )
-        )
-
-        // Register statement execution function
-        jinjava.globalContext.registerFunction(
-                ELFunctionDefinition(
-                        "",
-                        "execute_statement",
-                        JdbtFunctions::class.java,
-                        "executeStatement",
-                        String::class.java, // name
-                        String::class.java, // sql
-                        Boolean::class.javaObjectType, // fetchResult
-                        Boolean::class.javaObjectType // autoBegin
-                )
-        )
-
-        // Register load_result function
-        jinjava.globalContext.registerFunction(
-                ELFunctionDefinition(
-                        "",
-                        "get_statement_result",
-                        JdbtFunctions::class.java,
-                        "getStatementResult",
-                        String::class.java // name
-                )
-        )
+    fun render(template: String, context: Map<String, Any> = emptyMap()): String {
+        val refMap = context.mapValues { it.value.toString() }
+        return render(template, RenderContext(refMap = refMap, extraContext = context))
     }
 
-    fun render(template: String, context: Map<String, Any> = emptyMap()): String {
-        // Track macros used in this template
+    fun render(template: String, renderContext: RenderContext): String {
         trackMacrosInTemplate(template)
 
-        // Set up the context for ref() and other functions
-        val stringContext = context.mapValues { it.value.toString() }
-        JdbtFunctions.currentContext.set(stringContext)
-        JdbtFunctions.statementExecutor.set(statementExecutor)
+        val mergedVars = defaultVars + renderContext.variables
+        val state = ExecutionState(
+            refMap = renderContext.refMap,
+            sourceRegistry = sourceRegistry,
+            variables = mergedVars,
+            isIncremental = renderContext.isIncremental,
+            isCapturing = false
+        )
 
+        val binding = mutableMapOf<String, Any?>()
+        binding.putAll(renderContext.extraContext)
+        renderContext.thisRelation?.let { binding["this"] = it }
+        if (renderContext.target.isNotEmpty()) {
+            binding["target"] = renderContext.target
+        }
+
+        val fullTemplate = prependMacros(template)
+
+        JdbtFunctions.state.set(state)
         try {
-            // Prepend macro definitions to the template
-            val fullTemplate =
-                    if (macroDefinitions.isNotEmpty()) {
-                        "$macroDefinitions\n\n$template"
-                    } else {
-                        template
-                    }
-            return jinjava.render(fullTemplate, context)
-        } finally {
-            JdbtFunctions.currentContext.remove()
-            JdbtFunctions.statementExecutor.remove()
-        }
-    }
-
-    /** Track which macros are referenced in a template. */
-    private fun trackMacrosInTemplate(template: String) {
-        // Find all macro calls in the template: {{ macro_name(...) }}
-        val macroCallPattern = Regex("""\{\{[^}]*?(\w+)\s*\([^}]*?\)""")
-        macroCallPattern.findAll(template).forEach { match ->
-            val macroName = match.groupValues[1]
-            // Check if this is a known macro
-            if (macros.any { it.name == macroName }) {
-                usedMacros.add(macroName)
+            val result = jinjava.renderForResult(fullTemplate, binding)
+            val fatalErrors = result.errors.filter { it.severity == TemplateError.ErrorType.FATAL }
+            if (fatalErrors.isNotEmpty()) {
+                val msg = fatalErrors.joinToString("; ") { "line ${it.lineno}: ${it.message}" }
+                throw TemplateRenderException("Template rendering failed: $msg")
             }
+            result.errors.forEach { err ->
+                logger.warn("Template warning (line {}): {}", err.lineno, err.message)
+            }
+            return result.output.trim()
+        } finally {
+            JdbtFunctions.state.remove()
         }
     }
 
-    fun extractMetadata(template: String): ParsedMetadata {
+    fun extractMetadata(template: String, modelName: String = "model"): ParsedMetadata {
         val refs = mutableSetOf<String>()
         val sources = mutableSetOf<Pair<String, String>>()
         val config = mutableMapOf<String, Any>()
+        val errors = mutableListOf<String>()
 
-        JdbtFunctions.capturedRefs.set(refs)
-        JdbtFunctions.capturedSources.set(sources)
-        JdbtFunctions.capturedConfig.set(config)
-        JdbtFunctions.isCapturing.set(true)
+        val fullTemplate = prependMacros(template)
+        val placeholderRelation = Relation(identifier = modelName)
 
-        try {
-            // Prepend macro definitions to the template
-            val fullTemplate =
-                    if (macroDefinitions.isNotEmpty()) {
-                        "$macroDefinitions\n\n$template"
-                    } else {
-                        template
+        fun runPass(incremental: Boolean) {
+            val state = ExecutionState(
+                refMap = emptyMap(),
+                sourceRegistry = sourceRegistry,
+                variables = defaultVars,
+                isIncremental = incremental,
+                isCapturing = true,
+                capturedRefs = refs,
+                capturedSources = sources,
+                capturedConfig = config
+            )
+            JdbtFunctions.state.set(state)
+            try {
+                val result = jinjava.renderForResult(
+                    fullTemplate,
+                    mapOf(
+                        "this" to placeholderRelation,
+                        "target" to mapOf("name" to "default", "type" to "default", "schema" to "")
+                    )
+                )
+                result.errors
+                    .filter { it.severity == TemplateError.ErrorType.FATAL }
+                    .forEach { err ->
+                        errors.add("line ${err.lineno}: ${err.message}")
                     }
-            // Render with empty context. We only care about side effects (capturing).
-            jinjava.render(fullTemplate, emptyMap<String, Any>())
-        } catch (e: Exception) {
-            // Ignore render errors during extraction (e.g. missing variables)
-            // This is expected when templates reference variables we don't provide
-        } finally {
-            JdbtFunctions.capturedRefs.remove()
-            JdbtFunctions.capturedSources.remove()
-            JdbtFunctions.capturedConfig.remove()
-            JdbtFunctions.isCapturing.remove()
+            } catch (e: Exception) {
+                errors.add(e.message ?: e::class.simpleName ?: "Unknown template error")
+            } finally {
+                JdbtFunctions.state.remove()
+            }
         }
 
-        // Extract tags from config
-        val tags =
-                when (val tagsValue = config["tags"]) {
-                    is List<*> -> tagsValue.filterIsInstance<String>()
-                    else -> emptyList()
-                }
+        runPass(incremental = false)
+        if (template.contains("is_incremental")) {
+            runPass(incremental = true)
+        }
 
-        return ParsedMetadata(refs, sources, config, tags)
+        val tags = when (val tagsValue = config["tags"]) {
+            is List<*> -> tagsValue.mapNotNull { it?.toString() }
+            is String -> listOf(tagsValue)
+            else -> emptyList()
+        }
+
+        return ParsedMetadata(
+            refs = refs,
+            sources = sources,
+            config = config,
+            tags = tags,
+            templateErrors = errors.distinct()
+        )
+    }
+
+    private fun prependMacros(template: String): String =
+        if (macroDefinitions.isNotEmpty()) "$macroDefinitions\n$template" else template
+
+    private fun trackMacrosInTemplate(template: String) {
+        if (knownMacroNames.isEmpty()) return
+        val macroCallPattern = Regex("""\b(\w+)\s*\(""")
+        macroCallPattern.findAll(template).forEach { match ->
+            val name = match.groupValues[1]
+            if (name in knownMacroNames) {
+                usedMacros.add(name)
+            }
+        }
     }
 }
 
+class TemplateRenderException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
+
+internal class ExecutionState(
+    val refMap: Map<String, String>,
+    val sourceRegistry: SourceRegistry,
+    val variables: Map<String, Any?>,
+    val isIncremental: Boolean,
+    val isCapturing: Boolean,
+    val capturedRefs: MutableSet<String> = mutableSetOf(),
+    val capturedSources: MutableSet<Pair<String, String>> = mutableSetOf(),
+    val capturedConfig: MutableMap<String, Any> = mutableMapOf()
+)
+
 object JdbtFunctions {
-    val currentContext = ThreadLocal<Map<String, String>>()
-    val capturedRefs = ThreadLocal<MutableSet<String>>()
-    val capturedSources = ThreadLocal<MutableSet<Pair<String, String>>>()
-    val capturedConfig = ThreadLocal<MutableMap<String, Any>>()
-    val isCapturing = ThreadLocal.withInitial { false }
-    val statementExecutor = ThreadLocal<StatementExecutor?>()
+    internal val state = ThreadLocal<ExecutionState?>()
+
+    private val supportedConfigKeys = setOf(
+        "materialized",
+        "schema",
+        "alias",
+        "tags",
+        "enabled",
+        "unique_key",
+        "incremental_strategy",
+        "pre_hook",
+        "pre-hook",
+        "post_hook",
+        "post-hook"
+    )
 
     @JvmStatic
     fun ref(modelName: String): String {
-        if (isCapturing.get()) {
-            capturedRefs.get()?.add(modelName)
-            return modelName // Return extraction placeholder
+        val st = state.get() ?: return modelName
+        if (st.isCapturing) {
+            st.capturedRefs.add(modelName)
+            return modelName
         }
-        val context = currentContext.get()
-        if (context == null) {
-            return modelName // Return dummy/identity for extraction phase (fallback)
-        }
-        return context[modelName] ?: error("Model '$modelName' not found in context")
+        return st.refMap[modelName]
+            ?: throw IllegalArgumentException("Referenced model '$modelName' was not found in the project")
     }
 
     @JvmStatic
     fun source(sourceName: String, tableName: String): String {
-        if (isCapturing.get()) {
-            capturedSources.get()?.add(sourceName to tableName)
-            return "$sourceName.$tableName"
+        val st = state.get() ?: return "$sourceName.$tableName"
+        if (st.isCapturing) {
+            st.capturedSources.add(sourceName to tableName)
+            return st.sourceRegistry.resolve(sourceName, tableName)?.render() ?: "$sourceName.$tableName"
         }
-        // Simple implementation: just return source.table
-        // In a real implementation, this would look up the source configuration
-        return "$sourceName.$tableName"
+        return st.sourceRegistry.resolve(sourceName, tableName)?.render() ?: "$sourceName.$tableName"
     }
 
     @JvmStatic
     fun config(vararg args: Any): String {
-        if (isCapturing.get()) {
-            val configMap = capturedConfig.get()
-            args.forEach { arg ->
-                when (arg) {
-                    is Map<*, *> -> {
-                        @Suppress("UNCHECKED_CAST") configMap?.putAll(arg as Map<String, Any>)
-                    }
-                    is NamedParameter -> {
-                        configMap?.put(arg.name, arg.value)
-                    }
-                }
-            }
-            return ""
-        }
-
-        // Supported config keys
-        val supportedKeys = setOf("materialized", "schema", "alias", "tags", "enabled")
-
+        val st = state.get() ?: return ""
+        val extracted = mutableMapOf<String, Any>()
         args.forEach { arg ->
-            if (arg is Map<*, *>) {
-                val unknownKeys = arg.keys.filter { it.toString() !in supportedKeys }
-                if (unknownKeys.isNotEmpty()) {
-                    println(
-                            "Warning: The following config keys in model are not yet supported by JDBT: $unknownKeys"
-                    )
+            when (arg) {
+                is Map<*, *> -> {
+                    arg.forEach { (k, v) ->
+                        if (k != null && v != null) extracted[k.toString()] = v
+                    }
                 }
-            } else if (arg is NamedParameter) {
-                if (arg.name !in supportedKeys) {
-                    println("Warning: Config key '${arg.name}' is not yet supported by JDBT")
+                is NamedParameter -> {
+                    val value = arg.value
+                    if (value != null) extracted[arg.name] = value
                 }
             }
         }
 
-        return ""
-    }
-
-    /** Execute a SQL statement during template rendering. Called by the statement() macro. */
-    @JvmStatic
-    fun executeStatement(
-            name: String?,
-            sql: String,
-            fetchResult: Boolean?,
-            autoBegin: Boolean?
-    ): String {
-        val executor = statementExecutor.get()
-        if (executor != null) {
-            executor.execute(
-                    name = name,
-                    sql = sql.trim(),
-                    fetchResult = fetchResult ?: false,
-                    autoBegin = autoBegin ?: true
-            )
+        if (st.isCapturing) {
+            st.capturedConfig.putAll(extracted)
+        } else {
+            val unknown = extracted.keys.filter { it !in supportedConfigKeys }
+            if (unknown.isNotEmpty()) {
+                LoggerFactory.getLogger(JdbtFunctions::class.java)
+                    .warn("Unsupported config keys ignored: {}", unknown)
+            }
         }
         return ""
     }
 
-    /** Retrieve result of a previously executed statement. Called by the load_result() macro. */
     @JvmStatic
-    fun getStatementResult(name: String?): Any {
-        if (name == null) return emptyList<Any>()
+    fun varFn(vararg args: Any?): Any? {
+        if (args.isEmpty() || args[0] == null) {
+            throw IllegalArgumentException("var() requires a variable name")
+        }
+        val name = args[0].toString()
+        val hasDefault = args.size >= 2
+        val defaultValue = if (hasDefault) unwrapNamed(args[1]) else null
 
-        val executor = statementExecutor.get()
-        val result = executor?.getResult(name) ?: return emptyList<Any>()
+        val st = state.get()
+        if (st != null && st.variables.containsKey(name)) {
+            return st.variables[name]
+        }
+        if (hasDefault) return defaultValue
+        if (st?.isCapturing == true) return ""
+        throw IllegalArgumentException("Required variable '$name' is not defined (set in dbt_project.yml vars or --vars)")
+    }
 
-        // Return list of rows (each row is a Map)
-        // DBT macros typically iterate: {% for row in load_result('name') %}
-        // This matches DBT's agate table behavior in templates
-        return result.data
+    @JvmStatic
+    fun envVar(vararg args: Any?): String {
+        if (args.isEmpty() || args[0] == null) {
+            throw IllegalArgumentException("env_var() requires an environment variable name")
+        }
+        val name = args[0].toString()
+        val hasDefault = args.size >= 2
+        val defaultValue = if (hasDefault) unwrapNamed(args[1])?.toString() else null
+
+        val value = System.getenv(name)
+        if (value != null) return value
+        if (defaultValue != null) return defaultValue
+        if (state.get()?.isCapturing == true) return ""
+        throw IllegalArgumentException("Environment variable '$name' is not set and no default was provided")
+    }
+
+    @JvmStatic
+    fun isIncremental(): Boolean = state.get()?.isIncremental == true
+
+    private fun unwrapNamed(value: Any?): Any? = when (value) {
+        is NamedParameter -> value.value
+        else -> value
     }
 }

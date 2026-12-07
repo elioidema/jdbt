@@ -1,55 +1,50 @@
 package io.jdbt.execution
 
 import io.jdbt.model.DbtModel
-import org.junit.jupiter.api.AfterEach
-import org.junit.jupiter.api.Assertions.assertTrue
-import org.junit.jupiter.api.BeforeEach
-import org.junit.jupiter.api.Test
-import java.io.ByteArrayOutputStream
-import java.io.PrintStream
 import java.nio.file.Path
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
 
 class DagVisualizerTest {
-    private val standardOut = System.out
-    private val outputStreamCaptor = ByteArrayOutputStream()
 
-    @BeforeEach
-    fun setUp() {
-        System.setOut(PrintStream(outputStreamCaptor))
-    }
-
-    @AfterEach
-    fun tearDown() {
-        System.setOut(standardOut)
-    }
-
-    private fun createModel(name: String, refs: Set<String>): DbtModel {
-        return DbtModel(name, Path.of(name), "", refs, emptySet())
-    }
+    private fun createModel(
+        name: String,
+        refs: Set<String> = emptySet(),
+        sources: Set<Pair<String, String>> = emptySet(),
+        materialized: String = "view"
+    ): DbtModel = DbtModel(
+        name = name,
+        path = Path.of(name),
+        rawSql = "",
+        refs = refs,
+        sources = sources,
+        config = mapOf("materialized" to materialized)
+    )
 
     @Test
-    fun `should visualize inverted dag`() {
-        val modelA = createModel("model_a", emptySet())
-        val modelB = createModel("model_b", setOf("model_a"))
-        val modelC = createModel("model_c", setOf("model_a"))
-        val modelD = createModel("model_d", setOf("model_b", "model_c"))
-        val example = createModel("example", emptySet())
+    fun `should render tree, mermaid, and dot formats`() {
+        val modelA = createModel("model_a", sources = setOf("raw" to "orders"), materialized = "table")
+        val modelB = createModel("model_b", refs = setOf("model_a"))
+        val modelC = createModel("model_c", refs = setOf("model_a"))
+        val modelD = createModel("model_d", refs = setOf("model_b", "model_c"), materialized = "table")
+        val models = listOf(modelA, modelB, modelC, modelD)
 
         val visualizer = DagVisualizer()
-        visualizer.visualize(listOf(modelA, modelB, modelC, modelD, example))
 
-        val output = outputStreamCaptor.toString().trim()
-        
-        // Check output structure (order can vary if not sorted or maps are unordered, but code sorts by name)
-        // Roots: example, model_d
-        assertTrue(output.contains("`-- example"))
-        assertTrue(output.contains("`-- model_d"))
-        
-        // Dependencies of D
-        assertTrue(output.contains("|-- model_b"))
-        assertTrue(output.contains("`-- model_c"))
-        
-        // Dependencies of B and C
-        assertTrue(output.contains("`-- model_a"))
+        val tree = visualizer.render(models, "tree")
+        assertTrue(tree.contains("model_d [table]"))
+        assertTrue(tree.contains("|-- model_b [view]"))
+        assertTrue(tree.contains("`-- model_c [view]"))
+        assertTrue(tree.contains("`-- model_a [table]"))
+
+        val mermaid = visualizer.render(models, "mermaid")
+        assertTrue(mermaid.startsWith("flowchart LR"))
+        assertTrue(mermaid.contains("src_raw_orders --> model_a"))
+        assertTrue(mermaid.contains("model_a --> model_b"))
+        assertTrue(mermaid.contains("model_c --> model_d"))
+
+        val dot = visualizer.render(models, "dot")
+        assertTrue(dot.startsWith("digraph jdbt {"))
+        assertTrue(dot.contains("\"model_a\" -> \"model_b\""))
     }
 }

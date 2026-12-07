@@ -2,132 +2,64 @@ package io.jdbt.parser
 
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlin.io.path.createDirectories
 import kotlin.io.path.writeText
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 
 class MacroParserTest {
 
     @Test
-    fun testParseSingleMacro() {
-        val tempDir = Files.createTempDirectory("macro_test")
+    fun `should parse single macro`(@TempDir tempDir: Path) {
         val macroFile = tempDir.resolve("test_macro.sql")
         macroFile.writeText(
-                """
+            """
             {% macro test_macro(arg1, arg2) %}
                 SELECT {{ arg1 }}, {{ arg2 }}
             {% endmacro %}
-        """.trimIndent()
+            """.trimIndent()
         )
 
-        val parser = MacroParser()
-        val macros = parser.parseMacroFile(macroFile)
-
+        val macros = MacroParser().parseMacroFile(macroFile)
         assertEquals(1, macros.size)
         assertEquals("test_macro", macros[0].name)
         assertEquals(listOf("arg1", "arg2"), macros[0].arguments)
-        assertTrue(macros[0].body.contains("SELECT"))
-
-        // Cleanup
-        Files.walk(tempDir).sorted(Comparator.reverseOrder()).forEach { Files.delete(it) }
+        assertEquals("arg1, arg2", macros[0].rawSignature)
     }
 
     @Test
-    fun testParseMultipleMacros() {
-        val tempDir = Files.createTempDirectory("macro_test")
-        val macroFile = tempDir.resolve("test_macros.sql")
+    fun `should preserve rawSignature with default arguments including commas in quotes`(@TempDir tempDir: Path) {
+        val macroFile = tempDir.resolve("defaults.sql")
         macroFile.writeText(
-                """
-            {% macro macro1(arg1) %}
-                SELECT {{ arg1 }}
+            """
+            {% macro format_list(col, sep=', ', precision=2) %}
+                {{ col }}
             {% endmacro %}
-            
-            {% macro macro2(arg1, arg2) %}
-                SELECT {{ arg1 }}, {{ arg2 }}
-            {% endmacro %}
-        """.trimIndent()
+            """.trimIndent()
         )
 
-        val parser = MacroParser()
-        val macros = parser.parseMacroFile(macroFile)
+        val macros = MacroParser().parseMacroFile(macroFile)
+        assertEquals(1, macros.size)
+        assertEquals(listOf("col", "sep", "precision"), macros[0].arguments)
+        assertEquals("col, sep=', ', precision=2", macros[0].rawSignature)
+    }
 
+    @Test
+    fun `should load macros recursively from subdirectories`(@TempDir tempDir: Path) {
+        val nested = tempDir.resolve("math").createDirectories()
+        tempDir.resolve("m1.sql").writeText("{% macro m1(x) %}{{ x }}{% endmacro %}")
+        nested.resolve("m2.sql").writeText("{% macro m2(x, y=1) %}{{ x }} + {{ y }}{% endmacro %}")
+
+        val macros = MacroParser().loadMacros(listOf(tempDir))
         assertEquals(2, macros.size)
-        assertEquals("macro1", macros[0].name)
-        assertEquals("macro2", macros[1].name)
-
-        // Cleanup
-        Files.walk(tempDir).sorted(Comparator.reverseOrder()).forEach { Files.delete(it) }
+        assertEquals(setOf("m1", "m2"), macros.map { it.name }.toSet())
     }
 
     @Test
-    fun testParseMacroWithDefaultArguments() {
-        val tempDir = Files.createTempDirectory("macro_test")
-        val macroFile = tempDir.resolve("test_macro.sql")
-        macroFile.writeText(
-                """
-            {% macro test_macro(arg1, arg2='default') %}
-                SELECT {{ arg1 }}, {{ arg2 }}
-            {% endmacro %}
-        """.trimIndent()
-        )
-
-        val parser = MacroParser()
-        val macros = parser.parseMacroFile(macroFile)
-
-        assertEquals(1, macros.size)
-        assertEquals("test_macro", macros[0].name)
-        // Should extract argument names without default values
-        assertEquals(listOf("arg1", "arg2"), macros[0].arguments)
-
-        // Cleanup
-        Files.walk(tempDir).sorted(Comparator.reverseOrder()).forEach { Files.delete(it) }
-    }
-
-    @Test
-    fun testLoadMacrosFromDirectory() {
-        val tempDir = Files.createTempDirectory("macro_test")
-
-        val macro1File = tempDir.resolve("macro1.sql")
-        macro1File.writeText(
-                """
-            {% macro macro1(arg1) %}
-                SELECT {{ arg1 }}
-            {% endmacro %}
-        """.trimIndent()
-        )
-
-        val macro2File = tempDir.resolve("macro2.sql")
-        macro2File.writeText(
-                """
-            {% macro macro2(arg1, arg2) %}
-                SELECT {{ arg1 }}, {{ arg2 }}
-            {% endmacro %}
-        """.trimIndent()
-        )
-
-        val parser = MacroParser()
-        val macros = parser.loadMacros(listOf(tempDir))
-
-        // Should contain 2 user macros + default/adapter macros from resources
-        assertTrue(macros.size >= 2)
-        assertTrue(macros.any { it.name == "macro1" })
-        assertTrue(macros.any { it.name == "macro2" })
-
-        // Cleanup
-        Files.walk(tempDir).sorted(Comparator.reverseOrder()).forEach { Files.delete(it) }
-    }
-
-    @Test
-    fun testLoadMacrosFromNonExistentDirectory() {
-        val parser = MacroParser()
-        val macros = parser.loadMacros(listOf(Path.of("/non/existent/path")))
-
-        // Should still load default and adapter macros from resources
-        assertTrue(
-                macros.isNotEmpty(),
-                "Should load default/adapter macros even if external dir is invalid"
-        )
-        assertTrue(macros.any { it.name == "default__create_table_as" })
+    fun `should return empty list for non-existent directory`() {
+        val macros = MacroParser().loadMacros(listOf(Path.of("/non/existent/jdbt/macros")))
+        assertTrue(macros.isEmpty())
     }
 }

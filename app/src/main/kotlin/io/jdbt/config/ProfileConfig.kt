@@ -1,33 +1,34 @@
 package io.jdbt.config
 
+import com.fasterxml.jackson.annotation.JsonAnySetter
 import com.fasterxml.jackson.annotation.JsonProperty
 
 data class ProfileConfig(
     val target: String,
     val outputs: Map<String, ProfileOutput>
 ) {
-    @com.fasterxml.jackson.annotation.JsonAnySetter
-    val unknownProperties: MutableMap<String, Any> = mutableMapOf()
+    @JsonAnySetter
+    val unknownProperties: MutableMap<String, Any?> = mutableMapOf()
 }
 
 data class ProfileOutput(
     val type: String,
     val schema: String? = null,
     val threads: Int = 1,
-    // Add other common fields or use a Map for flexibility
-    @JsonProperty("host") val host: String? = null,
-    @JsonProperty("port") val port: Int? = null,
-    @JsonProperty("user") val user: String? = null,
-    @JsonProperty("pass") val pass: String? = null,
-    @JsonProperty("dbname") val dbname: String? = null,
-    @JsonProperty("database") val database: String? = null, // snowflake/bigquery
-    @JsonProperty("warehouse") val warehouse: String? = null, // snowflake
-    @JsonProperty("account") val account: String? = null, // snowflake
-    @JsonProperty("role") val role: String? = null, // snowflake
-    @JsonProperty("project") val project: String? = null, // bigquery
-    @JsonProperty("dataset") val dataset: String? = null, // bigquery
-    @JsonProperty("keyfile") val keyfile: String? = null // bigquery
+    val host: String? = null,
+    val port: Int? = null,
+    val user: String? = null,
+    val pass: String? = null,
+    val password: String? = null,
+    val dbname: String? = null,
+    val database: String? = null,
+    val path: String? = null,
+    @JsonProperty("jdbc_url") val jdbcUrl: String? = null,
+    @JsonProperty("service_name") val serviceName: String? = null
 ) {
-    @com.fasterxml.jackson.annotation.JsonAnySetter
-    val unknownProperties: MutableMap<String, Any> = mutableMapOf()
+    @JsonAnySetter
+    val unknownProperties: MutableMap<String, Any?> = mutableMapOf()
+
+    fun effectivePassword(): String? = pass ?: password
+    fun effectiveDatabase(): String? = dbname ?: database
 }

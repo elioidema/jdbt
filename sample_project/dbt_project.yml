@@ -1,9 +1,22 @@
 name: 'sample_project'
-version: '1.0.0'
+version: '2.0.0'
 config-version: 2
-profile: 'default'
+profile: 'sample_profile'
+
 model-paths: ['models']
+macro-paths: ['macros']
+test-paths: ['tests']
+target-path: 'target'
+
+vars:
+  vat_rate: 0.21
+  min_bedrag: 0
+
 models:
   sample_project:
-    override_materialized:
-      +materialized: view
+    +materialized: view
+    staging:
+      +tags: ['staging']
+    marts:
+      +materialized: table
+      +tags: ['mart', 'finance']
